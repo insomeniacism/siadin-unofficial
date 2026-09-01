@@ -1,0 +1,12 @@
+{
+  "name": "siadin-project",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently --kill-others -n \"BE,FE\" -c \"cyan.bold,green.bold\" \"go run cmd/local/main.go\" \"npm --prefix frontend run dev\"",
+    "start": "npm run dev",
+    "samples": "node scripts/fetch-samples.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
