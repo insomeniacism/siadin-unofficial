@@ -3,9 +3,14 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
+	"siadin-api/kulino"
 	"siadin-api/siadin"
 )
 
@@ -20,6 +25,19 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleLogin(w, r)
 	case "/profile":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetProfile(ctx) })
+	case "/update-profile":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var payload map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) {
+			return c.UpdateProfile(ctx, payload)
+		})
 	case "/mini-profile":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetMiniProfile(ctx) })
 	case "/sisa-masa-studi":
@@ -40,6 +58,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetTranskrip(ctx) })
 	case "/materi-ajar":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetMateriAjar(ctx) })
+	case "/presensi":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPresensi(ctx) })
 	case "/tagihan":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetTagihan(ctx) })
 	case "/info-pembayaran":
@@ -48,6 +68,50 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetSkripsi(ctx) })
 	case "/permohonan-surat":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPermohonanSurat(ctx) })
+	case "/sertifikat-eligibility":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetSertifikatEligibility(ctx) })
+	case "/sertifikat-dinus-inside":
+		handleDownload(w, r, "sertifikat_dinusinside.pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetSertifikatDinusInsidePDF(ctx) })
+	case "/cocard-dinus-inside":
+		handleDownload(w, r, "cocard_dinusinside.pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetCocardDinusInsidePDF(ctx) })
+	case "/kulino/login":
+		handleKulinoLogin(w, r)
+	case "/kulino/courses":
+		handleKulinoCourses(w, r)
+	case "/kulino/events":
+		handleKulinoWS(w, r, "core_calendar_get_action_events_by_timesort", map[string]string{"limitnum": "20"})
+	case "/kulino/course-contents":
+		courseID := r.URL.Query().Get("courseid")
+		if courseID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "courseid is required"})
+			return
+		}
+		handleKulinoWS(w, r, "core_course_get_contents", map[string]string{"courseid": courseID})
+	case "/kulino/file":
+		handleKulinoFile(w, r)
+	case "/kulino/assign":
+		courseID := r.URL.Query().Get("courseid")
+		if courseID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "courseid is required"})
+			return
+		}
+		handleKulinoWS(w, r, "mod_assign_get_assignments", map[string]string{"courseids[0]": courseID})
+	case "/kulino/assign-status":
+		assignID := r.URL.Query().Get("assignid")
+		if assignID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "assignid is required"})
+			return
+		}
+		handleKulinoWS(w, r, "mod_assign_get_submission_status", map[string]string{"assignid": assignID})
+	case "/kulino/assign-submit":
+		handleKulinoAssignSubmit(w, r)
+	case "/kulino/forum":
+		forumID := r.URL.Query().Get("forumid")
+		if forumID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "forumid is required"})
+			return
+		}
+		handleKulinoWS(w, r, "mod_forum_get_forum_discussions", map[string]string{"forumid": forumID})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	}
@@ -63,10 +127,161 @@ func handleProxy(w http.ResponseWriter, r *http.Request, fn func(*siadin.Client,
 	writeJSON(w, http.StatusOK, data)
 }
 
+func handleDownload(w http.ResponseWriter, r *http.Request, filename string, fn func(*siadin.Client, context.Context) ([]byte, int, error)) {
+	client := getClient(r)
+	data, status, err := fn(client, r.Context())
+	if err != nil {
+		if status == 0 {
+			status = http.StatusInternalServerError
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write([]byte(err.Error()))
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Write(data)
+}
+
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+func getKulinoToken(r *http.Request) string {
+	return strings.TrimSpace(r.Header.Get("X-Kulino-Token"))
+}
+
+func handleKulinoLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	res, err := kulino.LoginAuto(r.Context(), body.Username, body.Password)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"data": res})
+}
+
+func handleKulinoCourses(w http.ResponseWriter, r *http.Request) {
+	token := getKulinoToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+		return
+	}
+	c := kulino.NewClient(token)
+	uid := r.URL.Query().Get("userid")
+	if uid == "" {
+		info, err := c.GetSiteInfo(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		if v, ok := info["userid"].(float64); ok {
+			uid = strconv.Itoa(int(v))
+		}
+	}
+	data, err := c.Call(r.Context(), "core_enrol_get_users_courses", map[string]string{"userid": uid})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"data": data})
+}
+
+func handleKulinoWS(w http.ResponseWriter, r *http.Request, wsFn string, params map[string]string) {
+	token := getKulinoToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+		return
+	}
+	c := kulino.NewClient(token)
+	data, err := c.Call(r.Context(), wsFn, params)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"data": data})
+}
+
+func handleKulinoFile(w http.ResponseWriter, r *http.Request) {
+	token := getKulinoToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+		return
+	}
+	fileURL := r.URL.Query().Get("url")
+	if fileURL == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "url is required"})
+		return
+	}
+	data, ct, filename, err := kulino.NewClient(token).DownloadFile(r.Context(), fileURL)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", `inline; filename="`+filename+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Write(data)
+}
+
+func handleKulinoAssignSubmit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	token := getKulinoToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+		return
+	}
+	if err := r.ParseMultipartForm(25 << 20); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart form"})
+		return
+	}
+	assignID, err := strconv.Atoi(r.FormValue("assignid"))
+	if err != nil || assignID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid assignid"})
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file is required"})
+		return
+	}
+	defer file.Close()
+
+	fileBytes, err := io.ReadAll(file)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	c := kulino.NewClient(token)
+	itemID, err := c.UploadFile(r.Context(), header.Filename, fileBytes)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	submitFinal := r.FormValue("submit") == "1"
+	if err := c.SaveAssignmentSubmission(r.Context(), assignID, itemID, submitFinal); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": true, "itemid": itemID})
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +305,9 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 			"GET  /api/info-pembayaran",
 			"GET  /api/skripsi",
 			"GET  /api/permohonan-surat",
+			"GET  /api/sertifikat-eligibility",
+			"GET  /api/sertifikat-dinus-inside",
+			"GET  /api/cocard-dinus-inside",
 		},
 	})
 }
@@ -109,13 +327,39 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := siadin.Login(r.Context(), body.Username, body.Password)
-	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+	var (
+		resp       *siadin.LoginResponse
+		siadinErr  error
+		kulinoRes  *kulino.LoginResult
+		wg         sync.WaitGroup
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		resp, siadinErr = siadin.Login(r.Context(), body.Username, body.Password)
+	}()
+	go func() {
+		defer wg.Done()
+		kCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		if k, err := kulino.LoginAuto(kCtx, body.Username, body.Password); err == nil {
+			kulinoRes = k
+		}
+	}()
+	wg.Wait()
+
+	if siadinErr != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": siadinErr.Error()})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, resp)
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":  resp.Status,
+		"message": resp.Message,
+		"data":    resp.Data,
+		"kulino":  kulinoRes,
+	})
 }
 
 func getClient(r *http.Request) *siadin.Client {

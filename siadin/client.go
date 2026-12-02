@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -20,7 +21,7 @@ type Client struct {
 
 func NewClient(token string) *Client {
 	return &Client{
-		http:    &http.Client{Timeout: 15 * time.Second},
+		http:    &http.Client{Timeout: 180 * time.Second},
 		baseURL: defaultBaseURL,
 		token:   token,
 	}
@@ -55,15 +56,28 @@ func Login(ctx context.Context, username, password string) (*LoginResponse, erro
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("login failed status %d", res.StatusCode)
+		switch res.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized:
+			return nil, errors.New("NIM atau password salah. Silakan periksa kembali.")
+		case http.StatusTooManyRequests:
+			return nil, errors.New("Terlalu banyak percobaan login. Silakan tunggu sebentar.")
+		default:
+			if res.StatusCode >= 500 {
+				return nil, errors.New("Server SiAdin sedang mengalami gangguan. Silakan coba beberapa saat lagi.")
+			}
+			return nil, fmt.Errorf("Gagal masuk ke SiAdin (kode %d).", res.StatusCode)
+		}
 	}
 
 	var resp LoginResponse
 	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
-		return nil, err
+		return nil, errors.New("Respons server SiAdin tidak dapat dibaca.")
 	}
 	if resp.Data.AccessToken == "" {
-		return nil, errors.New("empty token")
+		if resp.Message != "" {
+			return nil, errors.New(resp.Message)
+		}
+		return nil, errors.New("Gagal mendapatkan sesi login dari SiAdin.")
 	}
 
 	return &resp, nil
@@ -86,7 +100,19 @@ func (c *Client) request(ctx context.Context, method, endpoint string, out inter
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("api request failed status %d", res.StatusCode)
+		switch res.StatusCode {
+		case http.StatusUnauthorized:
+			return errors.New("Sesi login Anda telah berakhir. Silakan keluar dan masuk kembali.")
+		case http.StatusForbidden:
+			return errors.New("Anda tidak memiliki akses untuk membuka data ini.")
+		case http.StatusNotFound:
+			return errors.New("Data yang diminta tidak ditemukan.")
+		default:
+			if res.StatusCode >= 500 {
+				return errors.New("Server SiAdin sedang mengalami gangguan. Silakan coba lagi nanti.")
+			}
+			return fmt.Errorf("Gagal memuat data dari SiAdin (kode %d).", res.StatusCode)
+		}
 	}
 
 	return json.NewDecoder(res.Body).Decode(out)
@@ -97,6 +123,35 @@ func (c *Client) GetProfile(ctx context.Context) (map[string]interface{}, error)
 	var resp map[string]interface{}
 	err := c.request(ctx, http.MethodGet, "api/v1/siadin/profile", &resp)
 	return resp, err
+}
+
+func (c *Client) UpdateProfile(ctx context.Context, payload map[string]interface{}) (map[string]interface{}, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"api/v1/siadin/update-profile", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		msg, _ := io.ReadAll(res.Body)
+		return nil, fmt.Errorf("update profile failed status %d: %s", res.StatusCode, string(msg))
+	}
+	var resp map[string]interface{}
+	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 func (c *Client) GetMiniProfile(ctx context.Context) (map[string]interface{}, error) {
@@ -160,6 +215,12 @@ func (c *Client) GetMateriAjar(ctx context.Context) (map[string]interface{}, err
 	return resp, err
 }
 
+func (c *Client) GetPresensi(ctx context.Context) (map[string]interface{}, error) {
+	var resp map[string]interface{}
+	err := c.request(ctx, http.MethodGet, "api/v1/siadin/get-presensi", &resp)
+	return resp, err
+}
+
 // Keuangan
 func (c *Client) GetTagihan(ctx context.Context) (map[string]interface{}, error) {
 	var resp map[string]interface{}
@@ -184,4 +245,47 @@ func (c *Client) GetPermohonanSurat(ctx context.Context) (map[string]interface{}
 	var resp map[string]interface{}
 	err := c.request(ctx, http.MethodGet, "api/v1/siadin/get-permohonan-surat", &resp)
 	return resp, err
+}
+
+// Dinus Inside
+func (c *Client) GetSertifikatEligibility(ctx context.Context) (map[string]interface{}, error) {
+	var resp map[string]interface{}
+	err := c.request(ctx, http.MethodGet, "api/v1/siadin/elegible-sertifikat", &resp)
+	return resp, err
+}
+
+func (c *Client) download(ctx context.Context, endpoint string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+endpoint, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer res.Body.Close()
+
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, res.StatusCode, err
+	}
+
+	if res.StatusCode != http.StatusOK {
+		return nil, res.StatusCode, errors.New(string(body))
+	}
+
+	return body, res.StatusCode, nil
+}
+
+func (c *Client) GetSertifikatDinusInsidePDF(ctx context.Context) ([]byte, int, error) {
+	return c.download(ctx, "api/v1/siadin/get-sertifikat-dinusinside-pdf")
+}
+
+func (c *Client) GetCocardDinusInsidePDF(ctx context.Context) ([]byte, int, error) {
+	return c.download(ctx, "api/v1/siadin/get-cocard-dinusinside-pdf")
 }
