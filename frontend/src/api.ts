@@ -4,7 +4,13 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error((err as any).error ?? `request failed (${res.status})`)
+    const fallback =
+      res.status === 401 || res.status === 400
+        ? 'Permintaan tidak valid atau sesi telah berakhir.'
+        : res.status >= 500
+          ? 'Terjadi gangguan pada server. Silakan coba beberapa saat lagi.'
+          : `Permintaan gagal (kode ${res.status}).`
+    throw new Error((err as { error?: string }).error ?? fallback)
   }
   return res.json() as Promise<T>
 }
@@ -13,6 +19,7 @@ export type LoginResponse = {
   status: boolean
   message: string
   data: { access_token: string; refresh_token: string }
+  kulino?: { wstoken: string; userid: number } | null
 }
 
 export async function login(username: string, password: string) {
@@ -27,12 +34,75 @@ export async function getJson<T>(path: string, token: string) {
   return api<T>(path, { headers: { Authorization: `Bearer ${token}` } })
 }
 
+export async function postJson<T>(path: string, body: unknown, token: string) {
+  return api<T>(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  })
+}
+
+export type KulinoLoginResponse = {
+  data: { wstoken: string; userid: number }
+}
+
+export async function kulinoLogin(username: string, password: string) {
+  return api<KulinoLoginResponse>('/kulino/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+export async function kulinoGet<T>(path: string, kulinoToken: string) {
+  return api<T>(path, {
+    headers: { 'X-Kulino-Token': kulinoToken },
+  })
+}
+
+export async function kulinoFetchFileBlob(fileUrl: string, kulinoToken: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/kulino/file?url=${encodeURIComponent(fileUrl)}`, {
+    headers: { 'X-Kulino-Token': kulinoToken },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as any).error ?? `gagal mengunduh file (${res.status})`)
+  }
+  return res.blob()
+}
+
+export async function kulinoSubmitAssign(
+  assignId: number,
+  file: File,
+  submitFinal: boolean,
+  kulinoToken: string
+) {
+  const form = new FormData()
+  form.append('assignid', String(assignId))
+  form.append('submit', submitFinal ? '1' : '0')
+  form.append('file', file)
+  const res = await fetch(`${API_BASE}/kulino/assign-submit`, {
+    method: 'POST',
+    headers: { 'X-Kulino-Token': kulinoToken },
+    body: form,
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as any).error ?? `gagal mengirim tugas (${res.status})`)
+  }
+  return res.json() as Promise<{ status: boolean; itemid: number }>
+}
+
 export const ENDPOINTS = [
   { value: 'profile', label: 'Profil' },
   { value: 'mini-profile', label: 'Mini profil' },
   { value: 'sisa-masa-studi', label: 'Sisa masa studi' },
   { value: 'grafik', label: 'Grafik' },
   { value: 'jadwal-hari-ini', label: 'Jadwal hari ini' },
+  { value: 'presensi', label: 'Presensi / Kehadiran' },
   { value: 'jadwal-uts', label: 'Jadwal UTS' },
   { value: 'jadwal-uas', label: 'Jadwal UAS' },
   { value: 'krs', label: 'KRS' },

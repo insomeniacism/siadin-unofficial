@@ -1,23 +1,65 @@
-import type { ReactNode } from 'react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { DataView } from '@/components/DataView'
-import { rupiah, tanggal, label, photoUrl } from '@/lib/format'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { toast } from 'sonner'
 import {
-  UserIcon,
-  CalendarIcon,
-  MapPinIcon,
-  PhoneIcon,
-  MailIcon,
-  UsersIcon,
-  FileTextIcon,
-  CheckCircleIcon,
-  XCircleIcon,
   AlertCircleIcon,
-  InboxIcon,
+  AwardIcon,
   BanknoteIcon,
+  BookOpenIcon,
+  CalendarCheckIcon,
+  CalendarIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  CopyIcon,
   CreditCardIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FileTextIcon,
+  FolderOpenIcon,
   GraduationCapIcon,
+  InboxIcon,
+  MailIcon,
+  MapPinIcon,
+  PencilIcon,
+  PhoneIcon,
+  SaveIcon,
+  TrendingUpIcon,
+  UserIcon,
+  UsersIcon,
+  XCircleIcon,
 } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from '@/components/ui/chart'
+import { Field as FormField, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { DataView } from '@/components/DataView'
+import { getJson, postJson } from '@/api'
+import { label, photoUrl, rupiah, tanggal } from '@/lib/format'
 
 type AnyObj = Record<string, unknown>
 
@@ -29,14 +71,53 @@ function unwrap(data: unknown): { body: unknown; code?: number } {
   return { body: data }
 }
 
-export function EmptyState({ title, hint, icon: Icon = InboxIcon }: { title: string; hint?: string; icon?: typeof InboxIcon }) {
+function isObj(v: unknown): v is AnyObj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function asArray(v: unknown): AnyObj[] {
+  return Array.isArray(v) ? v.filter(isObj) : []
+}
+
+function str(v: unknown, fallback = '—'): string {
+  if (v === null || v === undefined || v === '') return fallback
+  return String(v)
+}
+
+function formatSchedules(row: AnyObj): string[] {
+  const out: string[] = []
+  for (const idx of [1, 2, 3]) {
+    const hari = row[`hari${idx}`]
+    const sesi = row[`sesi${idx}`]
+    const ruang = row[`ruang${idx}`]
+    if (sesi || (hari && hari !== '-')) {
+      const parts = [
+        hari && hari !== '-' ? String(hari) : '',
+        sesi ? String(sesi) : '',
+        ruang ? `(${String(ruang)})` : '',
+      ].filter(Boolean)
+      if (parts.length > 0) out.push(parts.join(' · '))
+    }
+  }
+  return out
+}
+
+export function EmptyState({
+  title,
+  hint,
+  icon: Icon = InboxIcon,
+}: {
+  title: string
+  hint?: string
+  icon?: typeof InboxIcon
+}) {
   return (
     <Card className="border-dashed">
       <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
         <div className="rounded-full bg-muted p-3">
           <Icon className="size-6 text-muted-foreground" />
         </div>
-        <div>
+        <div className="flex flex-col gap-1">
           <p className="font-medium">{title}</p>
           {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
         </div>
@@ -45,98 +126,301 @@ export function EmptyState({ title, hint, icon: Icon = InboxIcon }: { title: str
   )
 }
 
-function Badge({ ok, children }: { ok: boolean | number; children: ReactNode }) {
+function StatusBadge({ ok, children }: { ok: boolean | number; children: ReactNode }) {
   const isTrue = Boolean(ok)
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-        isTrue
-          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-          : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-      }`}
-    >
-      {isTrue ? <CheckCircleIcon className="size-3" /> : <XCircleIcon className="size-3" />}
+    <Badge variant={isTrue ? 'secondary' : 'destructive'}>
+      {isTrue ? <CheckCircleIcon /> : <XCircleIcon />}
       {children}
-    </span>
+    </Badge>
   )
 }
 
 function Field({ k, v, icon: Icon }: { k: string; v: ReactNode; icon?: typeof UserIcon }) {
   return (
-    <div className="space-y-1">
+    <div className="flex flex-col gap-1">
       <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label(k)}</p>
       <div className="flex items-center gap-2">
-        {Icon && <Icon className="size-4 text-muted-foreground" />}
+        {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" />}
         <p className="text-sm font-medium">{v === null || v === undefined || v === '' ? '—' : v}</p>
       </div>
     </div>
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="space-y-3">
-      <h3 className="flex items-center gap-2 text-sm font-semibold">
-        <span className="h-px flex-1 bg-border" />
-        {title}
-        <span className="h-px flex-1 bg-border" />
-      </h3>
-      {children}
-    </div>
-  )
-}
-
-function isObj(v: unknown): v is AnyObj {
-  return typeof v === 'object' && v !== null && !Array.isArray(v)
+function jenisKelamin(v: unknown): string {
+  if (v === null || v === undefined) return '—'
+  const s = String(v).toUpperCase()
+  if (s === 'P' || s === 'F' || s === '2' || s === 'PEREMPUAN' || s === 'WANITA' || s === 'FEMALE') {
+    return 'Perempuan'
+  }
+  if (s === 'L' || s === 'M' || s === '1' || s === 'LAKI-LAKI' || s === 'LAKI LAKI' || s === 'PRIA' || s === 'MALE') {
+    return 'Laki-laki'
+  }
+  return '—'
 }
 
 /* ---------- Profil ---------- */
-export function ProfileView({ data }: { data: unknown }) {
+function EditBiodataForm({
+  body,
+  token,
+  onCancel,
+  onSaved,
+}: {
+  body: AnyObj
+  token: string
+  onCancel: () => void
+  onSaved: () => void
+}) {
+  const [saving, setSaving] = useState(false)
+  const [form, setForm] = useState({
+    nisn: String(body.nisn ?? ''),
+    nik: String(body.nik ?? ''),
+    agama: String(body.agama_num ?? ''),
+    gol_darah: String(body.gol_darah_num ?? ''),
+    wn: String(body.warga_negara ?? ''),
+    email_lain: String(body.email_lain ?? ''),
+    url_blog: String(body.url_blog ?? ''),
+    hp_mhs: String(body.hp_mhs ?? ''),
+    alm_asal: String(body.alamat_asal ?? ''),
+    kdpos_asal: String(body.kodepos_asal ?? ''),
+    kecamatan: String(body.kecamatan ?? ''),
+    telp_asal: String(body.telp_asal ?? ''),
+    alm_smg: String(body.alamat_smg ?? ''),
+    kdpos_smg: String(body.kodepos_smg ?? ''),
+    telp_smg: String(body.telp_smg ?? ''),
+    nm_ortu: String(body.nm_ayah ?? ''),
+    tgllahir_ortu: String(body.tgllahir_ayah ?? ''),
+    nm_ibu_kandung: String(body.nm_ibu_kandung ?? ''),
+    tgllahir_ibu: String(body.tgllahir_ibu ?? ''),
+    nm_wali: String(body.nm_wali ?? ''),
+    tgllahir_wali: String(body.tgllahir_wali ?? ''),
+    alm_ortu: String(body.alamat_ortu ?? ''),
+    telp_ortu: String(body.telp_ortu ?? ''),
+  })
+
+  function setField(key: keyof typeof form) {
+    return (e: React.ChangeEvent<HTMLInputElement>) => {
+      setForm((prev) => ({ ...prev, [key]: e.target.value }))
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      await postJson('/update-profile', form, token)
+      toast.success('Biodata berhasil diperbarui')
+      onSaved()
+    } catch (err) {
+      toast.error((err as Error).message || 'Gagal memperbarui biodata')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Edit Data Pribadi & Kontak</CardTitle>
+          <CardDescription>Perbarui informasi identitas dan kontak mahasiswa</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <FormField>
+              <FieldLabel htmlFor="nisn">NISN</FieldLabel>
+              <Input id="nisn" value={form.nisn} onChange={setField('nisn')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="nik">NIK</FieldLabel>
+              <Input id="nik" value={form.nik} onChange={setField('nik')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="hp_mhs">No. HP Mahasiswa</FieldLabel>
+              <Input id="hp_mhs" value={form.hp_mhs} onChange={setField('hp_mhs')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="email_lain">Email Pribadi</FieldLabel>
+              <Input id="email_lain" type="email" value={form.email_lain} onChange={setField('email_lain')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="url_blog">URL Blog / Website</FieldLabel>
+              <Input id="url_blog" value={form.url_blog} onChange={setField('url_blog')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="wn">Kewarganegaraan</FieldLabel>
+              <Input id="wn" value={form.wn} onChange={setField('wn')} />
+            </FormField>
+          </FieldGroup>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Edit Alamat</CardTitle>
+          <CardDescription>Alamat asal dan alamat tinggal di Semarang</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField>
+              <FieldLabel htmlFor="alm_asal">Alamat Asal</FieldLabel>
+              <Input id="alm_asal" value={form.alm_asal} onChange={setField('alm_asal')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="kdpos_asal">Kode Pos Asal</FieldLabel>
+              <Input id="kdpos_asal" value={form.kdpos_asal} onChange={setField('kdpos_asal')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="telp_asal">Telepon Asal</FieldLabel>
+              <Input id="telp_asal" value={form.telp_asal} onChange={setField('telp_asal')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="alm_smg">Alamat Semarang</FieldLabel>
+              <Input id="alm_smg" value={form.alm_smg} onChange={setField('alm_smg')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="kdpos_smg">Kode Pos Semarang</FieldLabel>
+              <Input id="kdpos_smg" value={form.kdpos_smg} onChange={setField('kdpos_smg')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="telp_smg">Telepon Semarang</FieldLabel>
+              <Input id="telp_smg" value={form.telp_smg} onChange={setField('telp_smg')} />
+            </FormField>
+          </FieldGroup>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Edit Orang Tua / Wali</CardTitle>
+          <CardDescription>Informasi orang tua atau wali mahasiswa</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField>
+              <FieldLabel htmlFor="nm_ortu">Nama Ayah</FieldLabel>
+              <Input id="nm_ortu" value={form.nm_ortu} onChange={setField('nm_ortu')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="tgllahir_ortu">Tanggal Lahir Ayah</FieldLabel>
+              <Input id="tgllahir_ortu" type="date" value={form.tgllahir_ortu} onChange={setField('tgllahir_ortu')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="nm_ibu_kandung">Nama Ibu Kandung</FieldLabel>
+              <Input id="nm_ibu_kandung" value={form.nm_ibu_kandung} onChange={setField('nm_ibu_kandung')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="tgllahir_ibu">Tanggal Lahir Ibu</FieldLabel>
+              <Input id="tgllahir_ibu" type="date" value={form.tgllahir_ibu} onChange={setField('tgllahir_ibu')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="nm_wali">Nama Wali</FieldLabel>
+              <Input id="nm_wali" value={form.nm_wali} onChange={setField('nm_wali')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="tgllahir_wali">Tanggal Lahir Wali</FieldLabel>
+              <Input id="tgllahir_wali" type="date" value={form.tgllahir_wali} onChange={setField('tgllahir_wali')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="alm_ortu">Alamat Orang Tua</FieldLabel>
+              <Input id="alm_ortu" value={form.alm_ortu} onChange={setField('alm_ortu')} />
+            </FormField>
+            <FormField>
+              <FieldLabel htmlFor="telp_ortu">Telepon Orang Tua</FieldLabel>
+              <Input id="telp_ortu" value={form.telp_ortu} onChange={setField('telp_ortu')} />
+            </FormField>
+          </FieldGroup>
+        </CardContent>
+      </Card>
+
+      <div className="flex items-center justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
+          Batal
+        </Button>
+        <Button type="submit" disabled={saving}>
+          <SaveIcon data-icon="inline-start" />
+          {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+export function ProfileView({
+  data,
+  token,
+  onUpdated,
+}: {
+  data: unknown
+  token?: string
+  onUpdated?: () => void
+}) {
+  const [editing, setEditing] = useState(false)
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
+  const nama = str(body.nama, 'Mahasiswa')
+  const initials = nama.charAt(0).toUpperCase()
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center">
-        <div className="flex items-center gap-4">
-          {body.foto ? (
-            <img
-              src={photoUrl(String(body.foto))}
-              alt=""
-              className="size-20 rounded-full border-2 border-primary object-cover ring-4 ring-muted"
-            />
-          ) : (
-            <div className="flex size-20 items-center justify-center rounded-full bg-primary text-2xl font-semibold text-primary-foreground ring-4 ring-muted">
-              {(String(body.nama ?? '') || 'M').charAt(0)}
+    <div className="flex flex-col gap-6">
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <Avatar className="size-16 rounded-full">
+              {body.foto ? <AvatarImage src={photoUrl(String(body.foto))} alt={nama} /> : null}
+              <AvatarFallback className="text-xl">{initials}</AvatarFallback>
+            </Avatar>
+            <div className="flex flex-col gap-1">
+              <h2 className="text-xl font-bold">{nama}</h2>
+              <p className="text-sm text-muted-foreground">NIM {str(body.nim)}</p>
             </div>
-          )}
-          <div>
-            <h2 className="text-2xl font-bold">{String(body.nama ?? '')}</h2>
-            <p className="text-muted-foreground">NIM {String(body.nim ?? '')}</p>
           </div>
-        </div>
-      </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline">{str(body.akdm_stat, 'Status')}</Badge>
+            <StatusBadge ok={Number(body.is_bayar)}>
+              {Number(body.is_bayar) ? 'Pembayaran Lunas' : 'Belum Lunas'}
+            </StatusBadge>
+            {token && !editing && (
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                <PencilIcon data-icon="inline-start" />
+                Edit Biodata
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {editing && token ? (
+        <EditBiodataForm
+          body={body}
+          token={token}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false)
+            onUpdated?.()
+          }}
+        />
+      ) : (
+        <>
 
       <Card>
         <CardHeader>
           <CardTitle>Data Pribadi</CardTitle>
-          <CardDescription>Informasi akademik dan data diri</CardDescription>
+          <CardDescription>Informasi identitas mahasiswa</CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field k="nim" v={String(body.nim ?? '')} icon={UserIcon} />
-          <Field k="nama" v={String(body.nama ?? '')} icon={UserIcon} />
-          <Field k="email_mhs" v={String(body.email_mhs ?? '')} icon={MailIcon} />
-          <Field k="jenis_kelamin" v={body.sex === 'P' ? 'Perempuan' : body.sex === 'L' ? 'Laki-laki' : '—'} icon={UsersIcon} />
-          <Field k="tempat_lahir" v={String(body.tmp_lahir ?? '')} icon={MapPinIcon} />
+          <Field k="nim" v={str(body.nim)} icon={UserIcon} />
+          <Field k="nama" v={str(body.nama)} icon={UserIcon} />
+          <Field k="email_mhs" v={str(body.email_mhs)} icon={MailIcon} />
+          <Field k="jenis_kelamin" v={jenisKelamin(body.sex)} icon={UsersIcon} />
+          <Field k="tempat_lahir" v={str(body.tmp_lahir)} icon={MapPinIcon} />
           <Field k="tanggal_lahir" v={tanggal(String(body.tgl_lahir ?? ''))} icon={CalendarIcon} />
-          <Field k="agama" v={String(body.agama ?? '')} icon={UsersIcon} />
-          <Field k="gol_darah" v={String(body.gol_darah ?? '')} icon={AlertCircleIcon} />
-          <Field k="warga_negara" v={String(body.warga_negara ?? '')} icon={UsersIcon} />
-          <Field k="status_pernikahan" v={String(body.marital ?? '')} icon={UsersIcon} />
-          <Field k="status_akademik" v={String(body.akdm_stat ?? '')} icon={FileTextIcon} />
-          <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Status Bayar</p>
-            <Badge ok={Number(body.is_bayar)}>{Number(body.is_bayar) ? 'Lunas' : 'Belum'}</Badge>
-          </div>
+          <Field k="agama" v={str(body.agama)} icon={UsersIcon} />
+          <Field k="gol_darah" v={str(body.gol_darah)} icon={AlertCircleIcon} />
+          <Field k="warga_negara" v={str(body.warga_negara)} icon={UsersIcon} />
+          <Field k="status_pernikahan" v={str(body.marital)} icon={UsersIcon} />
+          <Field k="status_akademik" v={str(body.akdm_stat)} icon={FileTextIcon} />
         </CardContent>
       </Card>
 
@@ -145,15 +429,15 @@ export function ProfileView({ data }: { data: unknown }) {
           <CardTitle>Alamat</CardTitle>
           <CardDescription>Informasi alamat asal dan tinggal</CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
-          <Field k="alamat_asal" v={String(body.alamat_asal ?? '')} icon={MapPinIcon} />
-          <Field k="kecamatan_asal" v={String(body.nm_kecamatan ?? body.kecamatan ?? '')} icon={MapPinIcon} />
-          <Field k="kodepos_asal" v={String(body.kodepos_asal ?? '')} icon={MapPinIcon} />
-          <Field k="telp_asal" v={String(body.telp_asal ?? '')} icon={PhoneIcon} />
-          <Field k="alamat_smg" v={String(body.alamat_smg ?? '')} icon={MapPinIcon} />
-          <Field k="kodepos_smg" v={String(body.kodepos_smg ?? '')} icon={MapPinIcon} />
-          <Field k="telp_smg" v={String(body.telp_smg ?? '')} icon={PhoneIcon} />
-          <Field k="hp_mhs" v={String(body.hp_mhs ?? '')} icon={PhoneIcon} />
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field k="alamat_asal" v={str(body.alamat_asal)} icon={MapPinIcon} />
+          <Field k="kecamatan_asal" v={str(body.nm_kecamatan ?? body.kecamatan)} icon={MapPinIcon} />
+          <Field k="kodepos_asal" v={str(body.kodepos_asal)} icon={MapPinIcon} />
+          <Field k="telp_asal" v={str(body.telp_asal)} icon={PhoneIcon} />
+          <Field k="alamat_smg" v={str(body.alamat_smg)} icon={MapPinIcon} />
+          <Field k="kodepos_smg" v={str(body.kodepos_smg)} icon={MapPinIcon} />
+          <Field k="telp_smg" v={str(body.telp_smg)} icon={PhoneIcon} />
+          <Field k="hp_mhs" v={str(body.hp_mhs)} icon={PhoneIcon} />
         </CardContent>
       </Card>
 
@@ -162,16 +446,18 @@ export function ProfileView({ data }: { data: unknown }) {
           <CardTitle>Orang Tua / Wali</CardTitle>
           <CardDescription>Data orang tua atau wali</CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
-          <Field k="nm_ayah" v={String(body.nm_ayah ?? '')} icon={UsersIcon} />
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field k="nm_ayah" v={str(body.nm_ayah)} icon={UsersIcon} />
           <Field k="tgllahir_ayah" v={tanggal(String(body.tgllahir_ayah ?? ''))} icon={CalendarIcon} />
-          <Field k="nm_ibu_kandung" v={String(body.nm_ibu_kandung ?? '')} icon={UsersIcon} />
+          <Field k="nm_ibu_kandung" v={str(body.nm_ibu_kandung)} icon={UsersIcon} />
           <Field k="tgllahir_ibu" v={tanggal(String(body.tgllahir_ibu ?? ''))} icon={CalendarIcon} />
-          <Field k="nm_wali" v={body.nm_wali ? String(body.nm_wali) : '—'} icon={UsersIcon} />
-          <Field k="alamat_ortu" v={String(body.alamat_ortu ?? '')} icon={MapPinIcon} />
-          <Field k="telp_ortu" v={String(body.telp_ortu ?? '')} icon={PhoneIcon} />
+          <Field k="nm_wali" v={str(body.nm_wali)} icon={UsersIcon} />
+          <Field k="alamat_ortu" v={str(body.alamat_ortu)} icon={MapPinIcon} />
+          <Field k="telp_ortu" v={str(body.telp_ortu)} icon={PhoneIcon} />
         </CardContent>
       </Card>
+        </>
+      )}
     </div>
   )
 }
@@ -181,26 +467,24 @@ export function SisaMasaStudiView({ data }: { data: unknown }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
   const parts = [
-    { n: Number(body.tahun), l: 'Tahun' },
-    { n: Number(body.bulan), l: 'Bulan' },
-    { n: Number(body.hari), l: 'Hari' },
+    { n: Number(body.tahun ?? 0), l: 'Tahun' },
+    { n: Number(body.bulan ?? 0), l: 'Bulan' },
+    { n: Number(body.hari ?? 0), l: 'Hari' },
   ]
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-lg font-semibold">Sisa Masa Studi</h3>
           <p className="text-sm text-muted-foreground">Waktu tersisa untuk menyelesaikan studi</p>
         </div>
-        <div className="rounded-full bg-primary/10 px-3 py-1 text-sm font-medium text-primary">
-          {String(body.ket ?? '')}
-        </div>
+        <Badge variant="secondary">{str(body.ket, 'Masa Studi')}</Badge>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
         {parts.map((p) => (
           <Card key={p.l}>
             <CardContent className="flex flex-col items-center justify-center py-6 text-center">
-              <p className="text-4xl font-bold">{p.n}</p>
+              <p className="text-4xl font-bold tabular-nums">{p.n}</p>
               <p className="text-sm font-medium text-muted-foreground">{p.l}</p>
             </CardContent>
           </Card>
@@ -210,66 +494,459 @@ export function SisaMasaStudiView({ data }: { data: unknown }) {
   )
 }
 
+/* ---------- Presensi / Kehadiran ---------- */
+export function PresensiView({ data }: { data: unknown }) {
+  const { body } = unwrap(data)
+  const rows = asArray(body)
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="Data presensi belum tersedia"
+        hint="Rekap kehadiran perkuliahan akan tampil di sini."
+        icon={CalendarCheckIcon}
+      />
+    )
+  }
+
+  const withStats = rows.filter((r) => r.prsn_hadir !== null && r.prsn_hadir !== undefined)
+  const avgHadir =
+    withStats.length > 0
+      ? withStats.reduce((acc, r) => acc + Number(r.prsn_hadir ?? 0), 0) / withStats.length
+      : 0
+  const totalHadir = rows.reduce((acc, r) => acc + Number(r.jml_hadir ?? 0), 0)
+  const totalBolos = rows.reduce((acc, r) => acc + Number(r.jml_bolos ?? 0), 0)
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Total Mata Kuliah</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{rows.length}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Rata-rata Kehadiran</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">
+              {withStats.length > 0 ? `${avgHadir.toFixed(1)}%` : '—'}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Total Hadir</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{totalHadir} pertemuan</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Total Tidak Hadir</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{totalBolos} pertemuan</CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Rekap Presensi per Mata Kuliah</CardTitle>
+          <CardDescription>Minimal kehadiran ujian umumnya 75% dari total pertemuan</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Mata Kuliah</TableHead>
+                <TableHead>Jadwal</TableHead>
+                <TableHead className="text-center">Hadir</TableHead>
+                <TableHead className="text-center">Bolos</TableHead>
+                <TableHead className="w-[180px]">Persentase</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r, i) => {
+                const pct =
+                  r.prsn_hadir !== null && r.prsn_hadir !== undefined ? Number(r.prsn_hadir) : null
+                const jadwals = [r.jadwal1, r.jadwal2, r.jadwal3].filter(
+                  (j): j is string => typeof j === 'string' && j.trim() !== ''
+                )
+                return (
+                  <TableRow key={i}>
+                    <TableCell>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">{str(r.nama_matkul ?? r.nmmk)}</span>
+                        <span className="text-xs text-muted-foreground">{str(r.kdmk)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                        {jadwals.length > 0 ? (
+                          jadwals.map((j, idx) => <span key={idx}>{j}</span>)
+                        ) : (
+                          <span>—</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-center tabular-nums">
+                      {r.jml_hadir !== null && r.jml_hadir !== undefined ? String(r.jml_hadir) : '—'}
+                    </TableCell>
+                    <TableCell className="text-center tabular-nums">
+                      {r.jml_bolos !== null && r.jml_bolos !== undefined ? String(r.jml_bolos) : '—'}
+                    </TableCell>
+                    <TableCell>
+                      {pct === null ? (
+                        <Badge variant="outline">Belum ada data</Badge>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                            <div
+                              className={`h-full rounded-full ${
+                                pct >= 75 ? 'bg-primary' : 'bg-destructive'
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                            />
+                          </div>
+                          <Badge variant={pct >= 75 ? 'secondary' : 'destructive'}>
+                            {pct.toFixed(1)}%
+                          </Badge>
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ---------- Jadwal Hari Ini ---------- */
+export function JadwalHariIniView({ data }: { data: unknown }) {
+  const { body } = unwrap(data)
+  const rows = asArray(body)
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="Tidak ada jadwal kuliah hari ini"
+        hint="Nikmati waktu belajarmu atau cek jadwal UTS/UAS."
+        icon={ClockIcon}
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h3 className="text-lg font-semibold">Jadwal Kuliah Hari Ini</h3>
+        <p className="text-sm text-muted-foreground">{rows.length} mata kuliah terjadwal</p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {rows.map((r, i) => {
+          const schedules = formatSchedules(r)
+          const pct =
+            r.prsn_hadir !== null && r.prsn_hadir !== undefined ? Number(r.prsn_hadir) : null
+          return (
+            <Card key={i}>
+              <CardHeader>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1">
+                    <CardTitle className="text-base">{str(r.nmmk)}</CardTitle>
+                    <CardDescription>
+                      {str(r.kdmk)} · Kelas {str(r.klpk)} · {str(r.sks)} SKS
+                    </CardDescription>
+                  </div>
+                  <Badge variant="outline">{str(r.tp, 'Kuliah')}</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1 text-sm">
+                  {schedules.length > 0 ? (
+                    schedules.map((s, idx) => (
+                      <div key={idx} className="flex items-center gap-2 text-muted-foreground">
+                        <ClockIcon className="size-4 shrink-0" />
+                        <span>{s}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-muted-foreground">Jadwal belum ditentukan</span>
+                  )}
+                </div>
+                {pct !== null && (
+                  <div className="flex items-center justify-between pt-2 text-xs">
+                    <span className="text-muted-foreground">Kehadiran</span>
+                    <Badge variant={pct >= 75 ? 'secondary' : 'destructive'}>
+                      {pct.toFixed(1)}%
+                    </Badge>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Gabungan Jadwal Hari Ini & Presensi ---------- */
+export function JadwalPresensiView({
+  presensiData,
+  token,
+  refreshKey,
+}: {
+  presensiData: unknown
+  token: string
+  refreshKey: number
+}) {
+  const [jadwalData, setJadwalData] = useState<unknown>(null)
+  const [loadingJadwal, setLoadingJadwal] = useState(true)
+
+  useEffect(() => {
+    let alive = true
+    setLoadingJadwal(true)
+    getJson<unknown>('/jadwal-hari-ini', token)
+      .then((d) => alive && setJadwalData(d))
+      .catch(() => alive && setJadwalData([]))
+      .finally(() => alive && setLoadingJadwal(false))
+    return () => {
+      alive = false
+    }
+  }, [token, refreshKey])
+
+  return (
+    <div className="flex flex-col gap-6">
+      {loadingJadwal ? (
+        <Skeleton className="h-32 w-full rounded-xl" />
+      ) : (
+        <JadwalHariIniView data={jadwalData} />
+      )}
+      <Separator />
+      <PresensiView data={presensiData} />
+    </div>
+  )
+}
+
 /* ---------- KRS ---------- */
 export function KrsView({ data }: { data: unknown }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
-  const rows = Array.isArray(body.krs) ? body.krs : []
+  const rows = asArray(body.krs)
+  const totalSks = rows.reduce((acc, r) => acc + Number(r.sks ?? 0), 0)
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Badge ok={Number(body.is_verif)}>KRS Terverifikasi</Badge>
-        <Badge ok={Number(body.is_have_krs)}>KRS Terisi</Badge>
-        <span className="rounded-full bg-muted px-3 py-1 text-sm font-medium">
-          TA {String(body.ta ?? '')}
-        </span>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-semibold">Kartu Rencana Studi (KRS)</h3>
+          <p className="text-sm text-muted-foreground">
+            Tahun Ajaran {str(body.ta)} · Total {totalSks} SKS ({rows.length} Mata Kuliah)
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge ok={Number(body.is_verif)}>
+            {Number(body.is_verif) ? 'Terverifikasi' : 'Belum Verifikasi'}
+          </StatusBadge>
+          <StatusBadge ok={Number(body.is_have_krs)}>
+            {Number(body.is_have_krs) ? 'KRS Terisi' : 'KRS Kosong'}
+          </StatusBadge>
+        </div>
       </div>
+
       {rows.length === 0 ? (
         <EmptyState
           title="Belum ada mata kuliah di KRS"
-          hint={`Periode ${String(body.ta ?? '')}`}
+          hint={`Periode ${str(body.ta)}`}
           icon={FileTextIcon}
         />
       ) : (
-        <DataView data={rows} />
+        <Card>
+          <CardContent className="pt-6">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mata Kuliah</TableHead>
+                  <TableHead>Kelas</TableHead>
+                  <TableHead className="text-center">SKS</TableHead>
+                  <TableHead>Jenis</TableHead>
+                  <TableHead>Jadwal & Ruang</TableHead>
+                  <TableHead className="text-right">Hadir</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r, i) => {
+                  const schedules = formatSchedules(r)
+                  const pct =
+                    r.prsn_hadir !== null && r.prsn_hadir !== undefined
+                      ? Number(r.prsn_hadir)
+                      : null
+                  return (
+                    <TableRow key={i}>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium">{str(r.nmmk)}</span>
+                          <span className="text-xs text-muted-foreground">{str(r.kdmk)}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>{str(r.klpk)}</TableCell>
+                      <TableCell className="text-center tabular-nums">{str(r.sks)}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{str(r.tp)}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                          {schedules.length > 0 ? (
+                            schedules.map((s, idx) => <span key={idx}>{s}</span>)
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {pct !== null ? (
+                          <Badge variant={pct >= 75 ? 'secondary' : 'destructive'}>
+                            {pct.toFixed(0)}%
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
     </div>
   )
 }
 
-/* ---------- KHS (fill = dokumen HTML dari API) ---------- */
+/* ---------- KHS ---------- */
 export function KhsView({ data }: { data: unknown }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
-  if (typeof body.fill !== 'string' || !body.fill.trim()) {
+
+  const matkul = asArray(body.mata_kuliah)
+  if (matkul.length > 0) {
+    const totalSks = matkul.reduce((acc, m) => acc + Number(m.sks ?? 0), 0)
     return (
-      <EmptyState
-        title="KHS belum tersedia"
-        hint={String(body.title ?? '')}
-        icon={FileTextIcon}
-      />
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold">Kartu Hasil Studi (KHS)</h3>
+            <p className="text-sm text-muted-foreground">Tahun Ajaran {str(body.ta)}</p>
+          </div>
+          <StatusBadge ok={Number(body.is_bayar)}>
+            {Number(body.is_bayar) ? 'Pembayaran Lunas' : 'Belum Lunas'}
+          </StatusBadge>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Indeks Prestasi Semester (IPS)</CardDescription>
+              <CardTitle className="text-2xl tabular-nums">{str(body.ips, '0.00')}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Total SKS Diambil</CardDescription>
+              <CardTitle className="text-2xl tabular-nums">{totalSks} SKS</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Batas Maksimal SKS Berikutnya</CardDescription>
+              <CardTitle className="text-2xl tabular-nums">{str(body.max_sks, '—')} SKS</CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Daftar Nilai Mata Kuliah</CardTitle>
+            <CardDescription>{matkul.length} mata kuliah semester ini</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mata Kuliah</TableHead>
+                  <TableHead>Dosen</TableHead>
+                  <TableHead className="text-center">SKS</TableHead>
+                  <TableHead className="text-center">Tugas</TableHead>
+                  <TableHead className="text-center">UTS</TableHead>
+                  <TableHead className="text-center">UAS</TableHead>
+                  <TableHead className="text-right">Nilai Akhir</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {matkul.map((m, i) => (
+                  <TableRow key={i}>
+                    <TableCell>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">{str(m.nmmk)}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {str(m.kdmk)} · {str(m.klpk)}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {str(m.nama_dosen)}
+                    </TableCell>
+                    <TableCell className="text-center tabular-nums">{str(m.sks)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{str(m.n_tgs)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{str(m.n_uts)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{str(m.n_uas)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {str(m.nakh)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </div>
     )
   }
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">{String(body.title ?? 'Kartu Hasil Studi')}</h3>
-          <p className="text-sm text-muted-foreground">Rekam jejak nilai akademik</p>
+
+  if (typeof body.fill === 'string' && body.fill.trim()) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold">{str(body.title, 'Kartu Hasil Studi')}</h3>
+            <p className="text-sm text-muted-foreground">Rekam jejak nilai akademik</p>
+          </div>
+          <StatusBadge ok={Number(body.is_bayar)}>
+            {Number(body.is_bayar) ? 'Lunas' : 'Belum Lunas'}
+          </StatusBadge>
         </div>
-        <Badge ok={Number(body.is_bayar)}>{Number(body.is_bayar) ? 'Lunas' : 'Belum Lunas'}</Badge>
+        <Card>
+          <CardContent className="p-0">
+            <iframe
+              title="khs"
+              sandbox=""
+              srcDoc={body.fill}
+              className="h-[600px] w-full rounded-lg bg-white"
+            />
+          </CardContent>
+        </Card>
       </div>
-      <Card>
-        <CardContent className="p-0">
-          <iframe
-            title="khs"
-            sandbox=""
-            srcDoc={body.fill}
-            className="h-[600px] w-full rounded-lg bg-white"
-          />
-        </CardContent>
-      </Card>
-    </div>
+    )
+  }
+
+  return (
+    <EmptyState
+      title="KHS belum tersedia"
+      hint={str(body.title ?? body.ta, 'Nilai semester belum diterbitkan')}
+      icon={BookOpenIcon}
+    />
   )
 }
 
@@ -279,22 +956,22 @@ export function JadwalUjianView({ data, kind }: { data: unknown; kind: 'uts' | '
   if (!isObj(body)) return <DataView data={data} />
   const key = kind === 'uts' ? 'jadwal_uts' : 'jadwal_uas'
   const periode = kind === 'uts' ? 'periode_uts' : 'periode_uas'
-  const rows = Array.isArray(body[key]) ? body[key] : []
-  const title = kind === 'uts' ? 'Jadwal Ujian Tengah Semester' : 'Jadwal Ujian Akhir Semester'
-  
+  const rows = asArray(body[key])
+  const title = kind === 'uts' ? 'Jadwal Ujian Tengah Semester (UTS)' : 'Jadwal Ujian Akhir Semester (UAS)'
+
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div>
           <h3 className="text-lg font-semibold">{title}</h3>
-          <p className="text-sm text-muted-foreground">Jadwal ujian yang akan datang</p>
+          <p className="text-sm text-muted-foreground">Daftar jadwal & kelayakan mengikuti ujian</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Badge ok={Number(body.is_bayar)}>Pembayaran</Badge>
-          <Badge ok={Number(body.is_krs_verified)}>KRS Terverifikasi</Badge>
-          <Badge ok={Number(body[periode])}>Periode Ujian</Badge>
+          <StatusBadge ok={Number(body.is_krs_verified)}>KRS Terverifikasi</StatusBadge>
+          <StatusBadge ok={Number(body[periode])}>Periode Ujian</StatusBadge>
         </div>
       </div>
+
       {rows.length === 0 ? (
         <EmptyState
           title={`Jadwal ${kind.toUpperCase()} belum tersedia`}
@@ -302,38 +979,308 @@ export function JadwalUjianView({ data, kind }: { data: unknown; kind: 'uts' | '
           icon={CalendarIcon}
         />
       ) : (
-        <DataView data={rows} />
+        <Card>
+          <CardContent className="pt-6">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mata Kuliah</TableHead>
+                  <TableHead>Kelas</TableHead>
+                  <TableHead className="text-center">SKS</TableHead>
+                  <TableHead>Ujian Teori</TableHead>
+                  <TableHead>Ujian Praktek</TableHead>
+                  <TableHead>Ruang / Kursi</TableHead>
+                  <TableHead className="text-right">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r, i) => {
+                  const teori = [r.t_tglhari, r.t_jam].filter(Boolean).join(' · ')
+                  const praktek = [r.p_tglhari, r.p_jam].filter(Boolean).join(' · ')
+                  const ruangKursi = [
+                    r.ruang ? String(r.ruang) : '',
+                    r.no_kursi ? `Kursi ${String(r.no_kursi)}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                  const allow = r.allow_uji
+                  return (
+                    <TableRow key={i}>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium">{str(r.nmmk)}</span>
+                          {r.kdmk ? (
+                            <span className="text-xs text-muted-foreground">{String(r.kdmk)}</span>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell>{str(r.klpk)}</TableCell>
+                      <TableCell className="text-center tabular-nums">{str(r.sks)}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {teori || 'Belum dijadwalkan'}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {praktek || '—'}
+                      </TableCell>
+                      <TableCell className="text-xs">{ruangKursi || '—'}</TableCell>
+                      <TableCell className="text-right">
+                        {allow === null || allow === undefined ? (
+                          <Badge variant="outline">Menunggu</Badge>
+                        ) : (
+                          <StatusBadge ok={Number(allow)}>
+                            {Number(allow) ? 'Diizinkan' : 'Belum Memenuhi'}
+                          </StatusBadge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
     </div>
   )
 }
 
+/* ---------- Materi Ajar ---------- */
+export function MateriAjarView({ data }: { data: unknown }) {
+  const { body } = unwrap(data)
+  const rows = asArray(body)
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="Belum ada materi ajar"
+        hint="Materi kuliah dari dosen akan tampil di sini."
+        icon={FolderOpenIcon}
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h3 className="text-lg font-semibold">Materi Ajar</h3>
+        <p className="text-sm text-muted-foreground">Bahan perkuliahan per mata kuliah</p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {rows.map((r, i) => {
+          const files = asArray(r.files)
+          const count = Number(r.jumlah_materi ?? files.length)
+          return (
+            <Card key={i}>
+              <CardHeader>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1">
+                    <CardTitle className="text-base">{str(r.nmmk)}</CardTitle>
+                    <CardDescription>{str(r.kdmk)}</CardDescription>
+                  </div>
+                  <Badge variant={count > 0 ? 'secondary' : 'outline'}>{count} Materi</Badge>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {files.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Belum ada file materi diunggah.</p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {files.map((f, idx) => {
+                      const title = str(f.judul ?? f.nama_file ?? f.title ?? `Materi ${idx + 1}`)
+                      const url = typeof f.url === 'string' ? f.url : typeof f.file === 'string' ? f.file : ''
+                      return (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                        >
+                          <span className="truncate">{title}</span>
+                          {url && (
+                            <Button variant="ghost" size="sm" asChild>
+                              <a href={url} target="_blank" rel="noreferrer">
+                                <ExternalLinkIcon data-icon="inline-start" />
+                                Buka
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Grafik IP ---------- */
+const grafikChartConfig = {
+  ips: { label: 'IPS', color: 'var(--chart-1)' },
+  ipk: { label: 'IPK', color: 'var(--chart-2)' },
+} satisfies ChartConfig
+
+export function GrafikView({ data }: { data: unknown }) {
+  const { body } = unwrap(data)
+  const rows = asArray(body)
+  const points = rows
+    .map((row, idx) => ({
+      label: String(row.semester ?? row.smt ?? row.ta ?? row.label ?? `Smt ${idx + 1}`),
+      ips: Number(row.ips ?? row.ip ?? row.nilai ?? 0),
+      ipk: row.ipk !== undefined ? Number(row.ipk) : undefined,
+    }))
+    .filter((p) => p.ips > 0 || (p.ipk !== undefined && p.ipk > 0))
+
+  if (points.length === 0) {
+    return (
+      <EmptyState
+        title="Data grafik IP belum tersedia"
+        hint="Grafik perkembangan IPS/IPK akan muncul setelah memiliki riwayat nilai semester."
+        icon={TrendingUpIcon}
+      />
+    )
+  }
+
+  const hasIpk = points.some((p) => p.ipk !== undefined)
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Grafik Perkembangan IPS & IPK</CardTitle>
+        <CardDescription>Riwayat indeks prestasi per semester</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ChartContainer config={grafikChartConfig} className="h-[320px] w-full">
+          <AreaChart data={points} margin={{ left: -12, right: 12, top: 8 }}>
+            <CartesianGrid vertical={false} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+            <YAxis domain={[0, 4]} tickLine={false} axisLine={false} tickMargin={8} />
+            <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
+            <Area
+              dataKey="ips"
+              type="monotone"
+              fill="var(--color-ips)"
+              fillOpacity={0.2}
+              stroke="var(--color-ips)"
+              strokeWidth={2}
+            />
+            {hasIpk && (
+              <Area
+                dataKey="ipk"
+                type="monotone"
+                fill="var(--color-ipk)"
+                fillOpacity={0.15}
+                stroke="var(--color-ipk)"
+                strokeWidth={2}
+              />
+            )}
+          </AreaChart>
+        </ChartContainer>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ---------- Transkrip ---------- */
+export function TranskripView({ data }: { data: unknown }) {
+  const { body } = unwrap(data)
+  const rows = asArray(body)
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="Transkrip nilai belum tersedia"
+        hint="Transkrip akan muncul setelah nilai semester dipublikasikan."
+        icon={AwardIcon}
+      />
+    )
+  }
+  return <DataView data={rows} />
+}
+
 /* ---------- Tagihan ---------- */
 const KOMPONEN = [
-  ['GDG', 'Gedung'], ['SPP', 'SPP'], ['POLI', 'Poliklinik'],
-  ['SKS', 'SKS'], ['MOD', 'Modul'], ['BK', 'BKK'],
+  ['GDG', 'Gedung'],
+  ['SPP', 'SPP'],
+  ['POLI', 'Poliklinik'],
+  ['SKS', 'SKS'],
+  ['MOD', 'Modul'],
+  ['BK', 'BKK'],
 ] as const
 
 export function TagihanView({ data }: { data: unknown }) {
+  const [hideNominal, setHideNominal] = useState(true)
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
   const num = (v: unknown) => Number(v ?? 0)
+  const isLunas =
+    ('is_adatagihan' in body && num(body.is_adatagihan) === 0) ||
+    num(body.status_code) === 1 ||
+    String(body.status ?? '').toUpperCase().includes('TERBAYAR')
   const totalTagihan = num(body.total_tagih)
-  const terbayar = num(body.terbayar)
-  const sisa = num(body.sisa)
+  const rawTerbayar = num(body.terbayar)
+  const rawSisa = num(body.sisa)
+  const terbayar = isLunas && rawTerbayar === 0 ? totalTagihan : rawTerbayar
+  const sisa = isLunas ? 0 : rawSisa
   const progressPercent = totalTagihan > 0 ? Math.round((terbayar / totalTagihan) * 100) : 0
-  
+  const maskRupiah = (amount: number) => (hideNominal ? 'Rp ••••••••' : rupiah(amount))
+
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div>
           <h3 className="text-lg font-semibold">Tagihan Pembayaran</h3>
           <p className="text-sm text-muted-foreground">
-            TA {String(body.tahun_ajaran ?? '')} {body.via ? `via ${String(body.via)}` : ''}
+            TA {str(body.tahun_ajaran)} {body.via ? `· via ${String(body.via)}` : ''}
           </p>
         </div>
-        <Badge ok={num(body.status_code) === 1}>{String(body.status_pembayaran ?? '')}</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setHideNominal((h) => !h)}
+          >
+            {hideNominal ? <EyeIcon data-icon="inline-start" /> : <EyeOffIcon data-icon="inline-start" />}
+            {hideNominal ? 'Tampilkan Nominal' : 'Sembunyikan Nominal'}
+          </Button>
+          <StatusBadge ok={isLunas}>
+            {str(body.status ?? body.status_pembayaran, isLunas ? 'Lunas' : 'Belum Lunas')}
+          </StatusBadge>
+        </div>
       </div>
+
+      {isLunas && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <CheckCircleIcon className="size-5" />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <CardTitle>Tagihan Sudah Lunas</CardTitle>
+                <CardDescription>Belum ada tagihan lagi saat ini.</CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field
+              k={`Status Pembayaran ${str(body.status_pembayaran, '')} ${str(body.tahun_ajaran, '')}`.trim()}
+              v={str(body.status, 'TERBAYAR')}
+              icon={CheckCircleIcon}
+            />
+            <Field
+              k="Pembayaran Tercatat di BIKU"
+              v={str(body.tanggal)}
+              icon={CalendarIcon}
+            />
+            <Field
+              k="Dicatat Oleh"
+              v={str(body.via)}
+              icon={CreditCardIcon}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
@@ -342,45 +1289,39 @@ export function TagihanView({ data }: { data: unknown }) {
               <BanknoteIcon className="size-4" />
               Total Tagihan
             </CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{maskRupiah(totalTagihan)}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{rupiah(totalTagihan)}</p>
-          </CardContent>
         </Card>
-        <Card className="border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-900/10">
+        <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+            <CardDescription className="flex items-center gap-2">
               <CheckCircleIcon className="size-4" />
               Terbayar
             </CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{maskRupiah(terbayar)}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">{rupiah(terbayar)}</p>
-          </CardContent>
         </Card>
-        <Card className="border-red-200 bg-red-50/50 dark:border-red-900/50 dark:bg-red-900/10">
+        <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-2 text-red-700 dark:text-red-400">
-              <XCircleIcon className="size-4" />
+            <CardDescription className="flex items-center gap-2">
+              <AlertCircleIcon className="size-4" />
               Sisa Tagihan
             </CardDescription>
+            <CardTitle className="text-2xl tabular-nums">{maskRupiah(sisa)}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-red-700 dark:text-red-400">{rupiah(sisa)}</p>
-          </CardContent>
         </Card>
       </div>
 
       {totalTagihan > 0 && (
         <Card>
-          <CardContent className="py-4">
-            <div className="mb-2 flex items-center justify-between text-sm">
+          <CardContent className="flex flex-col gap-2 py-4">
+            <div className="flex items-center justify-between text-sm">
               <span className="font-medium">Progress Pembayaran</span>
               <span className="text-muted-foreground">{progressPercent}%</span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                className="h-full rounded-full bg-primary transition-all duration-500"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -388,50 +1329,52 @@ export function TagihanView({ data }: { data: unknown }) {
         </Card>
       )}
 
-      <Section title="Rincian Komponen Biaya">
-        <Card>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th className="px-4 py-3 text-left font-medium">Komponen</th>
-                    <th className="px-4 py-3 text-right font-medium">Semester Ini</th>
-                    <th className="px-4 py-3 text-right font-medium">Tunggakan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {KOMPONEN.map(([code, name]) => {
-                    const now = num(body[`${code}_sekarang`])
-                    const lalu = num(body[`${code}_lalu`])
-                    if (now === 0 && lalu === 0) return null
-                    return (
-                      <tr key={code} className="border-t">
-                        <td className="px-4 py-3">{name}</td>
-                        <td className="px-4 py-3 text-right">{rupiah(now)}</td>
-                        <td className={`px-4 py-3 text-right ${lalu > 0 ? 'font-medium text-red-600' : ''}`}>
-                          {rupiah(lalu)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                  <tr className="border-t bg-muted/50 font-semibold">
-                    <td className="px-4 py-3">Total Wajib</td>
-                    <td className="px-4 py-3 text-right">{rupiah(num(body.tot_wajib))}</td>
-                    <td className="px-4 py-3 text-right">{rupiah(num(body.tot_kurang))}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      </Section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Rincian Komponen Biaya</CardTitle>
+          <CardDescription>Rincian tagihan semester berjalan dan tunggakan</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Komponen</TableHead>
+                <TableHead className="text-right">Semester Ini</TableHead>
+                <TableHead className="text-right">Tunggakan</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {KOMPONEN.map(([code, name]) => {
+                const now = num(body[`${code}_sekarang`])
+                const lalu = num(body[`${code}_lalu`])
+                if (now === 0 && lalu === 0) return null
+                return (
+                  <TableRow key={code}>
+                    <TableCell>{name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{maskRupiah(now)}</TableCell>
+                    <TableCell
+                      className={`text-right tabular-nums ${lalu > 0 ? 'font-medium text-destructive' : ''}`}
+                    >
+                      {maskRupiah(lalu)}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+              <TableRow className="bg-muted/50 font-semibold">
+                <TableCell>Total Wajib</TableCell>
+                <TableCell className="text-right tabular-nums">{maskRupiah(num(body.tot_wajib))}</TableCell>
+                <TableCell className="text-right tabular-nums">{maskRupiah(num(body.tot_kurang))}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       {body.informasi ? (
-        <Card className="border-amber-200 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-900/10">
+        <Card>
           <CardContent className="flex items-start gap-3 py-4">
-            <AlertCircleIcon className="mt-0.5 size-5 text-amber-600 dark:text-amber-400" />
-            <p className="text-sm text-amber-700 dark:text-amber-300">{String(body.informasi)}</p>
+            <AlertCircleIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">{String(body.informasi)}</p>
           </CardContent>
         </Card>
       ) : null}
@@ -440,55 +1383,159 @@ export function TagihanView({ data }: { data: unknown }) {
 }
 
 /* ---------- Info pembayaran (virtual account) ---------- */
+function parseCatatanHtml(raw: string): {
+  notes: string[]
+  heading: string
+  contacts: { label: string; value: string }[]
+  plainText: string
+} {
+  if (typeof DOMParser === 'undefined' || !raw.includes('<')) {
+    return { notes: [], heading: '', contacts: [], plainText: raw }
+  }
+  const doc = new DOMParser().parseFromString(raw, 'text/html')
+  const notes = Array.from(doc.querySelectorAll('li'))
+    .map((el) => el.textContent?.trim() ?? '')
+    .filter(Boolean)
+  const heading = doc.querySelector('h4, h3, h2')?.textContent?.trim() ?? ''
+  const contacts = Array.from(doc.querySelectorAll('tr'))
+    .map((tr) => {
+      const cells = Array.from(tr.querySelectorAll('td, th')).map(
+        (td) => td.textContent?.trim().replace(/^:\s*/, '').trim() ?? ''
+      )
+      return cells.length >= 2 && cells[0] ? { label: cells[0], value: cells[1] } : null
+    })
+    .filter((item): item is { label: string; value: string } => item !== null)
+  const plainText = doc.body.textContent?.trim() ?? raw
+  return { notes, heading, contacts, plainText }
+}
+
 export function InfoPembayaranView({ data }: { data: unknown }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
-  const metode = Array.isArray(body.metode_bayar) ? body.metode_bayar : []
+  const metode = asArray(body.metode_bayar)
+
+  function copyVa(va: string, bank: string) {
+    navigator.clipboard.writeText(va.replace(/\s+/g, ''))
+    toast.success(`Nomor VA ${bank} disalin`)
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div>
         <h3 className="text-lg font-semibold">Informasi Pembayaran</h3>
-        <p className="text-sm text-muted-foreground">Virtual account untuk pembayaran</p>
+        <p className="text-sm text-muted-foreground">Virtual account untuk pembayaran kuliah</p>
       </div>
       {metode.length === 0 ? (
         <EmptyState title="Belum ada metode pembayaran aktif" icon={CreditCardIcon} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {(metode as AnyObj[]).map((m, i) => (
-            <Card key={i} className="overflow-hidden">
-              <div className="bg-gradient-to-r from-primary/10 to-primary/5 px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <div className="rounded-lg bg-background p-1.5">
-                    <CreditCardIcon className="size-5 text-primary" />
+          {metode.map((m, i) => {
+            const va = str(m.va, '')
+            const bank = str(m.nama_bank, 'Bank')
+            const auto = String(m.auto_validasi ?? '').toLowerCase()
+            const isAuto = auto === 'y' || auto.includes('auto')
+            const tutorial = typeof m.tutorial === 'string' ? m.tutorial : ''
+            return (
+              <Card key={i}>
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <CreditCardIcon className="size-5 text-primary" />
+                      <CardTitle className="text-base">{bank}</CardTitle>
+                    </div>
+                    <Badge variant={isAuto ? 'secondary' : 'outline'}>
+                      {isAuto ? 'Auto Validasi' : str(m.auto_validasi, 'Manual')}
+                    </Badge>
                   </div>
-                  <CardTitle className="text-base">{String(m.nama_bank ?? 'Bank')}</CardTitle>
-                </div>
-              </div>
-              <CardContent className="space-y-3 pt-4">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Nomor Virtual Account</p>
-                  <p className="font-mono text-xl font-semibold tracking-wide">{String(m.va ?? '')}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Atas Nama</p>
-                  <p className="text-sm font-medium">{String(m.atas_nama ?? '')}</p>
-                </div>
-                <Badge ok={m.auto_validasi === 'Y'}>
-                  {m.auto_validasi === 'Y' ? 'Validasi Otomatis' : 'Validasi Manual'}
-                </Badge>
-              </CardContent>
-            </Card>
-          ))}
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Nomor Virtual Account
+                    </p>
+                    <p className="font-mono text-lg font-semibold tracking-wide">{va || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Atas Nama
+                    </p>
+                    <p className="text-sm font-medium">{str(m.atas_nama)}</p>
+                  </div>
+                  <Separator />
+                  <div className="flex flex-wrap gap-2">
+                    {va && (
+                      <Button variant="outline" size="sm" onClick={() => copyVa(va, bank)}>
+                        <CopyIcon data-icon="inline-start" />
+                        Salin VA
+                      </Button>
+                    )}
+                    {tutorial && (
+                      <Button variant="ghost" size="sm" asChild>
+                        <a href={tutorial} target="_blank" rel="noreferrer">
+                          <ExternalLinkIcon data-icon="inline-start" />
+                          Tutorial
+                        </a>
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })}
         </div>
       )}
-      {body.catatan ? (
-        <Card className="border-blue-200 bg-blue-50/50 dark:border-blue-900/50 dark:bg-blue-900/10">
-          <CardContent className="flex items-start gap-3 py-4">
-            <AlertCircleIcon className="mt-0.5 size-5 text-blue-600 dark:text-blue-400" />
-            <p className="text-sm text-blue-700 dark:text-blue-300">{String(body.catatan)}</p>
-          </CardContent>
-        </Card>
-      ) : null}
+      {body.catatan ? (() => {
+        const parsed = parseCatatanHtml(String(body.catatan))
+        if (parsed.notes.length === 0 && parsed.contacts.length === 0) {
+          return (
+            <Card>
+              <CardContent className="flex items-start gap-3 py-4">
+                <AlertCircleIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                <p className="text-sm text-muted-foreground">{parsed.plainText}</p>
+              </CardContent>
+            </Card>
+          )
+        }
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <AlertCircleIcon className="size-4 text-muted-foreground" />
+                Catatan Pembayaran
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {parsed.notes.length > 0 && (
+                <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm text-muted-foreground">
+                  {parsed.notes.map((note, idx) => (
+                    <li key={idx}>{note}</li>
+                  ))}
+                </ol>
+              )}
+              {parsed.contacts.length > 0 && (
+                <>
+                  <Separator />
+                  <div className="flex flex-col gap-3">
+                    {parsed.heading && (
+                      <h4 className="text-sm font-semibold">{parsed.heading}</h4>
+                    )}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {parsed.contacts.map((c, idx) => (
+                        <div key={idx} className="flex flex-col gap-0.5">
+                          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                            {c.label}
+                          </span>
+                          <span className="text-sm font-medium">{c.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )
+      })() : null}
     </div>
   )
 }
@@ -501,13 +1548,13 @@ export function SkripsiView({ data }: { data: unknown }) {
     return (
       <EmptyState
         title="Belum terdaftar skripsi"
-        hint={String(body.message ?? '')}
+        hint={str(body.message, '')}
         icon={GraduationCapIcon}
       />
     )
   }
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div>
         <h3 className="text-lg font-semibold">Informasi Skripsi</h3>
         <p className="text-sm text-muted-foreground">Status dan detail tugas akhir</p>
@@ -516,22 +1563,13 @@ export function SkripsiView({ data }: { data: unknown }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <GraduationCapIcon className="size-5" />
-            Judul Skripsi
+            Detail Skripsi
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Judul</p>
-            <p className="text-sm font-medium">{String(body.judul ?? '—')}</p>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Topik</p>
-            <p className="text-sm">{String(body.topik ?? '—')}</p>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Dosen Pembimbing</p>
-            <p className="text-sm font-medium">{String(body.nama_dsn ?? '—')}</p>
-          </div>
+        <CardContent className="flex flex-col gap-4">
+          <Field k="judul" v={str(body.judul)} />
+          <Field k="topik" v={str(body.topik)} />
+          <Field k="dosen_pembimbing" v={str(body.nama_dsn)} />
         </CardContent>
       </Card>
     </div>
@@ -542,16 +1580,18 @@ export function SkripsiView({ data }: { data: unknown }) {
 export function PermohonanSuratView({ data }: { data: unknown }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
-  const rows = Array.isArray((body as AnyObj).data) ? ((body as AnyObj).data as unknown[]) : []
+  const rows = asArray((body as AnyObj).data)
   return (
-    <div className="space-y-4">
-      <div>
-        <h3 className="text-lg font-semibold">Permohonan Surat</h3>
-        <p className="text-sm text-muted-foreground">Riwayat pengajuan surat keterangan</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Badge ok={Boolean((body as AnyObj).valid_cuti)}>Pengajuan Cuti</Badge>
-        <Badge ok={Boolean((body as AnyObj).periode_cuti)}>Periode Pengajuan</Badge>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-lg font-semibold">Permohonan Surat</h3>
+          <p className="text-sm text-muted-foreground">Riwayat pengajuan surat keterangan</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge ok={Boolean((body as AnyObj).valid_cuti)}>Pengajuan Cuti</StatusBadge>
+          <StatusBadge ok={Boolean((body as AnyObj).periode_cuti)}>Periode Pengajuan</StatusBadge>
+        </div>
       </div>
       {rows.length === 0 ? (
         <EmptyState title="Belum ada riwayat permohonan surat" icon={FileTextIcon} />

@@ -12,6 +12,8 @@ export default function App() {
 
   function handleLogout() {
     localStorage.removeItem('siadin_token')
+    localStorage.removeItem('kulino_token')
+    localStorage.removeItem('kulino_userid')
     setToken('')
   }
 

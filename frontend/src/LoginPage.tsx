@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { GraduationCap, LockKeyhole, UserRound, Loader2 } from 'lucide-react'
+import { LockKeyhole, UserRound, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,6 +26,10 @@ export function LoginPage({ onLogin }: Props) {
     setLoading(true)
     try {
       const res = await login(nim, pass)
+      if (res.kulino?.wstoken) {
+        localStorage.setItem('kulino_token', res.kulino.wstoken)
+        localStorage.setItem('kulino_userid', String(res.kulino.userid))
+      }
       onLogin(res.data.access_token)
     } catch (err) {
       setError((err as Error).message)
@@ -37,16 +41,11 @@ export function LoginPage({ onLogin }: Props) {
   return (
     <div className="flex min-h-svh w-full items-center justify-center bg-muted/30 p-6 md:p-10">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg">
-            <GraduationCap className="size-7" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">SiAdin</h1>
-            <p className="text-sm text-muted-foreground">
-              Portal Akademik Mahasiswa
-            </p>
-          </div>
+        <div className="mb-8 flex flex-col items-center gap-1.5 text-center">
+          <h1 className="text-2xl font-bold tracking-tight">SiAdin+ (Unofficial)</h1>
+          <p className="text-sm text-muted-foreground">
+            Portal Akademik SiAdin &amp; LMS Kulino
+          </p>
         </div>
 
         <Card>

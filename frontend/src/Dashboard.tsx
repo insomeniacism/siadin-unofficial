@@ -1,51 +1,32 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { AlertCircle, RefreshCw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Toaster } from '@/components/ui/sonner'
 import { DataView } from '@/components/DataView'
+import { AppSidebar, type MiniProfileData } from '@/components/app-sidebar'
+import { findNavItem } from '@/components/nav-config'
+import { KulinoView } from '@/components/kulino-view'
+import { OverviewView } from '@/components/overview-view'
+import { type DashboardSummary } from '@/components/section-cards'
+import { SiteHeader } from '@/components/site-header'
 import { getJson } from './api'
-import { photoUrl } from '@/lib/format'
 import {
-  ProfileView,
-  SisaMasaStudiView,
-  KrsView,
-  KhsView,
-  JadwalUjianView,
-  TagihanView,
+  GrafikView,
   InfoPembayaranView,
-  SkripsiView,
+  JadwalPresensiView,
+  JadwalUjianView,
+  KhsView,
+  KrsView,
+  MateriAjarView,
   PermohonanSuratView,
+  ProfileView,
+  SkripsiView,
+  TagihanView,
+  TranskripView,
 } from './views'
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarRail,
-  SidebarTrigger,
-  useSidebar,
-} from '@/components/ui/sidebar'
-import { Separator } from '@/components/ui/separator'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import {
-  UserCircle,
-  CalendarClock,
-  FileText,
-  BookOpen,
-  CalendarDays,
-  Receipt,
-  CreditCard,
-  GraduationCap,
-  Mail,
-  HelpCircle,
-  LogOut,
-  GraduationCap as LogoIcon,
-} from 'lucide-react'
 
 type Props = {
   token: string
@@ -53,47 +34,23 @@ type Props = {
 }
 
 type MiniProfile = {
-  data?: { nim?: string; nama?: string; foto?: string }
+  data?: MiniProfileData
 }
 
-type MenuItem = { value: string; label: string; icon: typeof UserCircle }
+type ViewCtx = {
+  token: string
+  refreshKey: number
+  onUpdated: () => void
+}
 
-const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
-  {
-    title: 'Akademik',
-    items: [
-      { value: 'profile', label: 'Profil', icon: UserCircle },
-      { value: 'sisa-masa-studi', label: 'Sisa Masa Studi', icon: CalendarClock },
-    ],
-  },
-  {
-    title: 'Perkuliahan',
-    items: [
-      { value: 'krs', label: 'KRS', icon: FileText },
-      { value: 'khs', label: 'KHS', icon: BookOpen },
-      { value: 'jadwal-uts', label: 'Jadwal UTS', icon: CalendarDays },
-      { value: 'jadwal-uas', label: 'Jadwal UAS', icon: CalendarDays },
-    ],
-  },
-  {
-    title: 'Keuangan',
-    items: [
-      { value: 'tagihan', label: 'Tagihan', icon: Receipt },
-      { value: 'info-pembayaran', label: 'Info Pembayaran', icon: CreditCard },
-    ],
-  },
-  {
-    title: 'Lainnya',
-    items: [
-      { value: 'skripsi', label: 'Skripsi', icon: GraduationCap },
-      { value: 'permohonan-surat', label: 'Permohonan Surat', icon: Mail },
-    ],
-  },
-]
-
-const VIEWS: Record<string, (d: unknown) => ReactNode> = {
-  profile: (d) => <ProfileView data={d} />,
-  'sisa-masa-studi': (d) => <SisaMasaStudiView data={d} />,
+const VIEWS: Record<string, (d: unknown, ctx: ViewCtx) => ReactNode> = {
+  profile: (d, ctx) => <ProfileView data={d} token={ctx.token} onUpdated={ctx.onUpdated} />,
+  grafik: (d) => <GrafikView data={d} />,
+  transkrip: (d) => <TranskripView data={d} />,
+  'materi-ajar': (d) => <MateriAjarView data={d} />,
+  presensi: (d, ctx) => (
+    <JadwalPresensiView presensiData={d} token={ctx.token} refreshKey={ctx.refreshKey} />
+  ),
   krs: (d) => <KrsView data={d} />,
   khs: (d) => <KhsView data={d} />,
   'jadwal-uts': (d) => <JadwalUjianView data={d} kind="uts" />,
@@ -104,20 +61,33 @@ const VIEWS: Record<string, (d: unknown) => ReactNode> = {
   'permohonan-surat': (d) => <PermohonanSuratView data={d} />,
 }
 
-function Skeleton() {
-  return (
-    <div className="space-y-4">
-      <div className="h-8 w-48 animate-pulse rounded-md bg-muted" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="h-24 animate-pulse rounded-xl bg-muted" />
-        ))}
-      </div>
-    </div>
-  )
+function unwrapData(data: unknown): Record<string, unknown> | null {
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>
+    if ('data' in obj && typeof obj.data === 'object' && !Array.isArray(obj.data)) {
+      return obj.data as Record<string, unknown>
+    }
+    return obj
+  }
+  return null
 }
 
-function JsonCard({ title: _title, path, token }: { title: string; path: string; token: string }) {
+function toNum(v: unknown): number {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : 0
+}
+
+function TabContent({
+  path,
+  token,
+  refreshKey,
+  onRetry,
+}: {
+  path: string
+  token: string
+  refreshKey: number
+  onRetry: () => void
+}) {
   const [data, setData] = useState<unknown>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -130,133 +100,99 @@ function JsonCard({ title: _title, path, token }: { title: string; path: string;
       .then((d) => alive && setData(d))
       .catch((e) => alive && setError((e as Error).message))
       .finally(() => alive && setLoading(false))
-    return () => { alive = false }
-  }, [path, token])
+    return () => {
+      alive = false
+    }
+  }, [path, token, refreshKey])
 
   const view = VIEWS[path.slice(1)]
-  return (
-    <div className="space-y-6">
-      {loading && <Skeleton />}
-      {error && (
-        <Card className="border-destructive/50 bg-destructive/5">
-          <CardContent className="flex items-center gap-3 py-6">
-            <HelpCircle className="size-5 text-destructive" />
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-32 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <Card className="border-destructive/50 bg-destructive/5">
+        <CardContent className="flex items-center justify-between gap-4 py-6">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="size-5 shrink-0 text-destructive" />
             <div>
               <p className="font-medium text-destructive">Gagal memuat data</p>
               <p className="text-sm text-muted-foreground">{error}</p>
             </div>
-          </CardContent>
-        </Card>
-      )}
-      {!loading && !error && view?.(data)}
-      {!loading && !error && !view && <DataView data={data} />}
-    </div>
-  )
-}
+          </div>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            <RefreshCw data-icon="inline-start" />
+            Coba Lagi
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
 
-function SidebarUser({ mini }: { mini: MiniProfile['data'] }) {
-  const name = mini?.nama
-  const nim = mini?.nim
-  const initials = (name ?? '?').charAt(0).toUpperCase()
-
-  return (
-    <div className="flex items-center gap-3 rounded-lg bg-sidebar-accent p-2.5">
-      <Avatar className="size-9 rounded-lg">
-        {mini?.foto ? <AvatarImage src={photoUrl(mini.foto)} alt={name ?? ''} /> : null}
-        <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-      </Avatar>
-      <div className="grid flex-1 text-left text-sm leading-tight">
-        <span className="truncate font-medium">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{nim}</span>
-      </div>
-    </div>
-  )
-}
-
-function AppSidebar({ mini, activeTab, onSelect, onLogout }: {
-  mini: MiniProfile['data']
-  activeTab: string
-  onSelect: (v: string) => void
-  onLogout: () => void
-}) {
-  const { isMobile } = useSidebar()
-
-  return (
-    <Sidebar collapsible="offcanvas">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild>
-              <a href="#">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <LogoIcon className="size-4" />
-                </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">SiAdin</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    Portal Mahasiswa
-                  </span>
-                </div>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-
-      <SidebarContent>
-        {MENU_GROUPS.map((group) => (
-          <SidebarGroup key={group.title}>
-            <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
-            <SidebarMenu>
-              {group.items.map((item) => {
-                const Icon = item.icon
-                const isActive = activeTab === item.value
-                return (
-                  <SidebarMenuItem key={item.value}>
-                    <SidebarMenuButton
-                      onClick={() => onSelect(item.value)}
-                      isActive={isActive}
-                      tooltip={item.label}
-                    >
-                      <Icon />
-                      <span>{item.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )
-              })}
-            </SidebarMenu>
-          </SidebarGroup>
-        ))}
-      </SidebarContent>
-
-      <SidebarFooter>
-        {mini && <SidebarUser mini={mini} />}
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton onClick={onLogout} className="text-destructive hover:bg-destructive/10">
-              <LogOut />
-              <span>{isMobile ? 'Keluar' : 'Keluar'}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
-  )
+  return view ? <>{view(data, { token, refreshKey, onUpdated: onRetry })}</> : <DataView data={data} />
 }
 
 export function Dashboard({ token, onLogout }: Props) {
-  const [activeTab, setActiveTab] = useState<string>('profile')
-  const [mini, setMini] = useState<MiniProfile['data']>()
+  const [activeTab, setActiveTab] = useState<string>('overview')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [mini, setMini] = useState<MiniProfileData>()
+  const [tagihan, setTagihan] = useState<unknown>()
+  const [sisa, setSisa] = useState<unknown>()
+
+  const handleRefresh = useCallback(() => {
+    setRefreshKey((k) => k + 1)
+  }, [])
 
   useEffect(() => {
+    let alive = true
     getJson<MiniProfile>('/mini-profile', token)
-      .then((r) => setMini(r.data))
+      .then((r) => alive && setMini(r.data))
       .catch(() => {})
-  }, [token])
+    getJson<unknown>('/tagihan', token)
+      .then((r) => alive && setTagihan(r))
+      .catch(() => alive && setTagihan({}))
+    getJson<unknown>('/sisa-masa-studi', token)
+      .then((r) => alive && setSisa(r))
+      .catch(() => alive && setSisa({}))
+    return () => {
+      alive = false
+    }
+  }, [token, refreshKey])
 
-  const activeLabel =
-    MENU_GROUPS.flatMap((g) => g.items).find((i) => i.value === activeTab)?.label ?? 'Dashboard'
+  const summary = useMemo<DashboardSummary>(() => {
+    const b1 = unwrapData(tagihan) ?? {}
+    const b2 = unwrapData(sisa) ?? {}
+    const totalTagih = toNum(b1.total_tagih)
+    const rawTerbayar = toNum(b1.terbayar)
+    const rawSisa = toNum(b1.sisa)
+    const isLunas =
+      ('is_adatagihan' in b1 && toNum(b1.is_adatagihan) === 0) ||
+      toNum(b1.status_code) === 1 ||
+      String(b1.status ?? '').toUpperCase().includes('TERBAYAR')
+
+    return {
+      total_tagih: totalTagih,
+      terbayar: isLunas && rawTerbayar === 0 ? totalTagih : rawTerbayar,
+      sisa: isLunas ? 0 : rawSisa,
+      tahun: toNum(b2.tahun),
+      bulan: toNum(b2.bulan),
+      hari: toNum(b2.hari),
+      ket: String(b2.ket ?? b1.ket ?? ''),
+      is_bayar: isLunas || Boolean(b1.is_bayar),
+    }
+  }, [tagihan, sisa])
+
+  const summaryLoading = tagihan === undefined || sisa === undefined
+  const activeNav = findNavItem(activeTab)
+  const groupTitle = activeTab === 'profile' ? 'Akademik' : (activeNav?.group ?? 'Utama')
+  const pageTitle = activeTab === 'profile' ? 'Profil Mahasiswa' : (activeNav?.item.label ?? 'Dashboard')
 
   return (
     <SidebarProvider>
@@ -267,25 +203,35 @@ export function Dashboard({ token, onLogout }: Props) {
         onLogout={onLogout}
       />
       <SidebarInset>
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-16 md:px-6">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-2 h-4" />
-          <div>
-            <h1 className="text-lg font-semibold">{activeLabel}</h1>
-            <p className="text-xs text-muted-foreground">
-              {new Date().toLocaleDateString('id-ID', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-                year: 'numeric',
-              })}
-            </p>
-          </div>
-        </header>
-        <div className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-          <JsonCard title={activeLabel} path={`/${activeTab}`} token={token} />
-        </div>
+        <SiteHeader
+          groupTitle={groupTitle}
+          pageTitle={pageTitle}
+          onNavigateHome={() => setActiveTab('overview')}
+          onRefresh={handleRefresh}
+        />
+        <main className="@container/main flex flex-1 flex-col gap-6 p-4 lg:p-6">
+          {activeTab === 'overview' ? (
+            <OverviewView
+              token={token}
+              refreshKey={refreshKey}
+              mini={mini}
+              summary={summary}
+              summaryLoading={summaryLoading}
+              onNavigate={setActiveTab}
+            />
+          ) : activeTab === 'kulino' ? (
+            <KulinoView defaultUsername={mini?.nim} refreshKey={refreshKey} />
+          ) : (
+            <TabContent
+              path={`/${activeTab}`}
+              token={token}
+              refreshKey={refreshKey}
+              onRetry={handleRefresh}
+            />
+          )}
+        </main>
       </SidebarInset>
+      <Toaster />
     </SidebarProvider>
   )
 }

@@ -39,6 +39,7 @@ const ENDPOINTS = [
   ['info-pembayaran', 'api/v1/siadin/get-info-pembayaranweb'],
   ['skripsi', 'api/v1/siadin/get-skripsi'],
   ['permohonan-surat', 'api/v1/siadin/get-permohonan-surat'],
+  ['sertifikat-eligibility', 'api/v1/siadin/elegible-sertifikat'],
 ]
 
 function maskString(s) {
