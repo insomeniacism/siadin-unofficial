@@ -46,6 +46,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
+  clearApiCache,
   kulinoFetchFileBlob,
   kulinoGet,
   kulinoLogin,
@@ -407,6 +408,7 @@ export function KulinoView({
     setSubmittingAssign(true)
     try {
       await kulinoSubmitAssign(assignId, uploadFile, submitFinal, token)
+      clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${assignId}`)
       toast.success(submitFinal ? 'Tugas berhasil dikumpulkan' : 'Draft tugas disimpan')
       setUploadFile(null)
       const st = await kulinoGet<{ data: KulinoAssignStatus }>(

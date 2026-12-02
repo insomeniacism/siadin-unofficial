@@ -1,5 +1,44 @@
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 
+const responseCache = new Map<string, unknown>()
+const inflightRequests = new Map<string, Promise<unknown>>()
+
+export function clearApiCache(prefix?: string) {
+  if (!prefix) {
+    responseCache.clear()
+    inflightRequests.clear()
+    return
+  }
+  for (const k of responseCache.keys()) {
+    if (k.startsWith(prefix)) responseCache.delete(k)
+  }
+  for (const k of inflightRequests.keys()) {
+    if (k.startsWith(prefix)) inflightRequests.delete(k)
+  }
+}
+
+function cachedFetch<T>(cacheKey: string, fetcher: () => Promise<T>): Promise<T> {
+  if (responseCache.has(cacheKey)) {
+    return Promise.resolve(responseCache.get(cacheKey) as T)
+  }
+  const existing = inflightRequests.get(cacheKey)
+  if (existing) {
+    return existing as Promise<T>
+  }
+  const p = fetcher()
+    .then((data) => {
+      responseCache.set(cacheKey, data)
+      inflightRequests.delete(cacheKey)
+      return data
+    })
+    .catch((err) => {
+      inflightRequests.delete(cacheKey)
+      throw err
+    })
+  inflightRequests.set(cacheKey, p)
+  return p
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)
   if (!res.ok) {
@@ -30,8 +69,14 @@ export async function login(username: string, password: string) {
   })
 }
 
+export function getCachedJson<T>(path: string, token: string): T | undefined {
+  return responseCache.get(`siadin:${token}:${path}`) as T | undefined
+}
+
 export async function getJson<T>(path: string, token: string) {
-  return api<T>(path, { headers: { Authorization: `Bearer ${token}` } })
+  return cachedFetch(`siadin:${token}:${path}`, () =>
+    api<T>(path, { headers: { Authorization: `Bearer ${token}` } })
+  )
 }
 
 export async function postJson<T>(path: string, body: unknown, token: string) {
@@ -57,10 +102,16 @@ export async function kulinoLogin(username: string, password: string) {
   })
 }
 
+export function getCachedKulino<T>(path: string, kulinoToken: string): T | undefined {
+  return responseCache.get(`kulino:${kulinoToken}:${path}`) as T | undefined
+}
+
 export async function kulinoGet<T>(path: string, kulinoToken: string) {
-  return api<T>(path, {
-    headers: { 'X-Kulino-Token': kulinoToken },
-  })
+  return cachedFetch(`kulino:${kulinoToken}:${path}`, () =>
+    api<T>(path, {
+      headers: { 'X-Kulino-Token': kulinoToken },
+    })
+  )
 }
 
 export async function kulinoFetchFileBlob(fileUrl: string, kulinoToken: string): Promise<Blob> {

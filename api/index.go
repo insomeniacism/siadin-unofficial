@@ -79,7 +79,11 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	case "/kulino/courses":
 		handleKulinoCourses(w, r)
 	case "/kulino/events":
-		handleKulinoWS(w, r, "core_calendar_get_action_events_by_timesort", map[string]string{"limitnum": "20"})
+		since := strconv.FormatInt(time.Now().Add(-7*24*time.Hour).Unix(), 10)
+		handleKulinoWS(w, r, "core_calendar_get_action_events_by_timesort", map[string]string{
+			"limitnum":     "20",
+			"timesortfrom": since,
+		})
 	case "/kulino/course-contents":
 		courseID := r.URL.Query().Get("courseid")
 		if courseID == "" {

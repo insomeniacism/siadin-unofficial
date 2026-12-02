@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { clearApiCache } from './api'
 import { LoginPage } from './LoginPage'
 import { Dashboard } from './Dashboard'
 
@@ -11,6 +12,7 @@ export default function App() {
   }
 
   function handleLogout() {
+    clearApiCache()
     localStorage.removeItem('siadin_token')
     localStorage.removeItem('kulino_token')
     localStorage.removeItem('kulino_userid')

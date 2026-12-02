@@ -36,5 +36,6 @@ export function time(iso: string | null | undefined): string {
 
 export function photoUrl(u?: string | null): string | undefined {
   if (!u) return undefined
-  return `https://mhs.dinus.ac.id/_next/image?url=${encodeURIComponent(u)}&w=256&q=75`
+  if (u.startsWith('http://') || u.startsWith('https://')) return u
+  return `https://mahasiswa.dinus.ac.id/${u.replace(/^\/+/, '')}`
 }
