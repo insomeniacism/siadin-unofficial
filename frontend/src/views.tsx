@@ -58,7 +58,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { DataView } from '@/components/DataView'
-import { getJson, postJson } from '@/api'
+import { clearApiCache, getJson, postJson } from '@/api'
 import { label, photoUrl, rupiah, tanggal } from '@/lib/format'
 
 type AnyObj = Record<string, unknown>
@@ -210,6 +210,8 @@ function EditBiodataForm({
     setSaving(true)
     try {
       await postJson('/update-profile', form, token)
+      clearApiCache(`siadin:${token}:/profile`)
+      clearApiCache(`siadin:${token}:/mini-profile`)
       toast.success('Biodata berhasil diperbarui')
       onSaved()
     } catch (err) {
@@ -368,7 +370,14 @@ export function ProfileView({
         <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
             <Avatar className="size-16 rounded-full">
-              {body.foto ? <AvatarImage src={photoUrl(String(body.foto))} alt={nama} /> : null}
+              {body.foto ? (
+                <AvatarImage
+                  src={photoUrl(String(body.foto))}
+                  alt={nama}
+                  referrerPolicy="no-referrer"
+                  className="object-cover object-top"
+                />
+              ) : null}
               <AvatarFallback className="text-xl">{initials}</AvatarFallback>
             </Avatar>
             <div className="flex flex-col gap-1">

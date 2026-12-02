@@ -6,23 +6,24 @@ import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
+  ClipboardList,
   Clock,
   ExternalLink,
   FileText,
-  FolderOpen,
   GraduationCap,
+  Laptop,
   Layers,
   Receipt,
   Sparkles,
   TrendingUp,
 } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -33,9 +34,13 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getJson } from '@/api'
+import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { getJson, kulinoGet } from '@/api'
+import { photoUrl } from '@/lib/format'
 import { type MiniProfileData } from './app-sidebar'
 import { SectionCards, type DashboardSummary } from './section-cards'
+import { WeeklySchedule } from './weekly-schedule'
 
 type OverviewViewProps = {
   token: string
@@ -119,12 +124,14 @@ function parseGrafik(raw: unknown): ChartPoint[] {
 }
 
 const QUICK_LINKS = [
-  { value: 'presensi', label: 'Presensi', icon: CalendarCheck },
+  { value: 'presensi', label: 'Jadwal & Presensi', icon: CalendarCheck },
+  { value: 'kulino', label: 'Kulino (LMS)', icon: Laptop },
   { value: 'krs', label: 'Lihat KRS', icon: FileText },
   { value: 'khs', label: 'Lihat KHS', icon: BookOpen },
+  { value: 'jadwal-uts', label: 'Jadwal UTS', icon: CalendarDays },
+  { value: 'jadwal-uas', label: 'Jadwal UAS', icon: CalendarDays },
   { value: 'tagihan', label: 'Cek Tagihan', icon: Receipt },
   { value: 'transkrip', label: 'Transkrip', icon: Award },
-  { value: 'materi-ajar', label: 'Materi Ajar', icon: FolderOpen },
 ]
 
 export function OverviewView({
@@ -136,25 +143,43 @@ export function OverviewView({
   onNavigate,
 }: OverviewViewProps) {
   const [grafikRaw, setGrafikRaw] = useState<unknown>(null)
-  const [jadwalRaw, setJadwalRaw] = useState<unknown>(null)
   const [krsRaw, setKrsRaw] = useState<unknown>(null)
   const [khsRaw, setKhsRaw] = useState<unknown>(null)
+  const [kulinoEvents, setKulinoEvents] = useState<
+    {
+      id: number
+      name: string
+      activityname?: string
+      timesort?: number
+      course?: { fullname?: string; shortname?: string }
+    }[]
+  >([])
+  const [hasKulino] = useState(() => Boolean(localStorage.getItem('kulino_token')))
   const [loadingWidgets, setLoadingWidgets] = useState(true)
 
   useEffect(() => {
     let alive = true
     setLoadingWidgets(true)
+    const kToken = localStorage.getItem('kulino_token') ?? ''
     Promise.allSettled([
       getJson<unknown>('/grafik', token),
-      getJson<unknown>('/jadwal-hari-ini', token),
       getJson<unknown>('/krs', token),
       getJson<unknown>('/khs', token),
-    ]).then(([gRes, jRes, krsRes, khsRes]) => {
+      kToken
+        ? kulinoGet<{
+            data?: {
+              events?: { id: number; name: string; timesort?: number; course?: { shortname?: string } }[]
+            }
+          }>('/kulino/events', kToken)
+        : Promise.resolve(null),
+    ]).then(([gRes, krsRes, khsRes, kulinoRes]) => {
       if (!alive) return
       setGrafikRaw(gRes.status === 'fulfilled' ? gRes.value : [])
-      setJadwalRaw(jRes.status === 'fulfilled' ? jRes.value : [])
       setKrsRaw(krsRes.status === 'fulfilled' ? krsRes.value : {})
       setKhsRaw(khsRes.status === 'fulfilled' ? khsRes.value : {})
+      if (kulinoRes.status === 'fulfilled' && kulinoRes.value?.data?.events) {
+        setKulinoEvents(kulinoRes.value.data.events)
+      }
       setLoadingWidgets(false)
     })
     return () => {
@@ -163,18 +188,18 @@ export function OverviewView({
   }, [token, refreshKey])
 
   const chartData = useMemo(() => parseGrafik(grafikRaw), [grafikRaw])
-  const jadwalList = useMemo(() => extractArray(jadwalRaw), [jadwalRaw])
   const hasIpk = chartData.some((d) => d.ipk !== undefined)
+
+  const krsItems = useMemo(() => {
+    const krsBody = unwrapObj(krsRaw)
+    return Array.isArray(krsBody.krs)
+      ? krsBody.krs.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      : []
+  }, [krsRaw])
 
   const academicStats = useMemo(() => {
     const krsBody = unwrapObj(krsRaw)
-    const krsItems = Array.isArray(krsBody.krs) ? krsBody.krs : []
-    const totalSks = krsItems.reduce((acc: number, item: unknown) => {
-      if (item && typeof item === 'object' && 'sks' in item) {
-        return acc + (Number((item as Record<string, unknown>).sks) || 0)
-      }
-      return acc
-    }, 0)
+    const totalSks = krsItems.reduce((acc, item) => acc + (Number(item.sks) || 0), 0)
     const khsBody = unwrapObj(khsRaw)
     const ips = khsBody.ips ? String(khsBody.ips) : '0.00'
     const ta = krsBody.ta ? String(krsBody.ta) : khsBody.ta ? String(khsBody.ta) : 'Semester Aktif'
@@ -184,33 +209,74 @@ export function OverviewView({
       ips,
       ta,
     }
-  }, [krsRaw, khsRaw])
+  }, [krsRaw, khsRaw, krsItems])
+
+  const todayLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
+    []
+  )
+  const studentName = mini?.nama ?? 'Mahasiswa SiAdin+'
+  const studentInitial = studentName.charAt(0).toUpperCase()
 
   return (
     <div className="flex flex-col gap-6">
-      <Card className="bg-primary text-primary-foreground">
-        <CardContent className="flex flex-col justify-between gap-4 pt-6 sm:flex-row sm:items-center">
-          <div className="flex flex-col gap-1">
-            <p className="text-sm text-primary-foreground/80">{getGreeting()}</p>
-            <h2 className="text-2xl font-bold tracking-tight">
-              {mini?.nama ?? 'Mahasiswa SiAdin'}
-            </h2>
-            <p className="text-sm text-primary-foreground/80">
-              Dashboard Akademik {mini?.nim ? `· ${mini.nim}` : ''}
-            </p>
-          </div>
-          {!summaryLoading && (
-            <div className="flex flex-col items-start gap-1 rounded-lg bg-primary-foreground/10 px-4 py-3 sm:items-end">
-              <span className="text-xs text-primary-foreground/80">
-                {summary.ket || 'Sisa Masa Studi Ideal'}
-              </span>
-              <span className="text-lg font-semibold tabular-nums">
-                {summary.tahun} th {summary.bulan} bl {summary.hari} hr
-              </span>
+      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-primary/10 via-card to-amber-500/10 p-6">
+        <div className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-primary/10 blur-2xl" />
+        <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="flex items-center gap-4">
+            <Avatar className="size-14 shrink-0 rounded-full ring-2 ring-primary/25">
+              {mini?.foto ? (
+                <AvatarImage
+                  src={photoUrl(mini.foto)}
+                  alt={studentName}
+                  referrerPolicy="no-referrer"
+                  className="object-cover object-top"
+                />
+              ) : null}
+              <AvatarFallback className="rounded-full text-lg font-semibold">
+                {studentInitial}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold uppercase tracking-wider text-primary">
+                  {getGreeting()}
+                </span>
+                <span className="text-muted-foreground">•</span>
+                <span className="text-muted-foreground">{todayLabel}</span>
+              </div>
+              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{studentName}</h2>
+              {mini?.nim && (
+                <Badge variant="secondary" className="w-fit">
+                  {mini.nim}
+                </Badge>
+              )}
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!summaryLoading && (
+              <div className="flex h-10 items-center gap-2 rounded-lg border bg-background/80 px-3.5 text-xs backdrop-blur-sm">
+                <Clock className="size-3.5 shrink-0 text-primary" />
+                <span className="text-muted-foreground">Masa Studi:</span>
+                <span className="font-semibold tabular-nums">
+                  {summary.tahun} th {summary.bulan} bl {summary.hari} hr
+                </span>
+              </div>
+            )}
+            <Button className="h-10 px-4" onClick={() => onNavigate('kulino')}>
+              <Laptop data-icon="inline-start" />
+              Buka LMS Kulino
+            </Button>
+          </div>
+        </div>
+      </div>
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
@@ -259,84 +325,53 @@ export function OverviewView({
         )}
       </div>
 
+      <Card>
+        <Tabs defaultValue="weekly">
+          <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-1">
+              <CardTitle>Jadwal &amp; Kalender</CardTitle>
+              <CardDescription>
+                Jadwal kuliah mingguan dari KRS aktif dan kalender akademik UDINUS
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <TabsList>
+                <TabsTrigger value="weekly">Jadwal Mingguan</TabsTrigger>
+                <TabsTrigger value="calendar">Kalender Akademik</TabsTrigger>
+              </TabsList>
+              <Button variant="outline" size="sm" onClick={() => onNavigate('presensi')}>
+                Presensi
+                <ArrowRight data-icon="inline-end" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <TabsContent value="weekly" className="mt-0">
+              {loadingWidgets ? (
+                <Skeleton className="h-56 w-full rounded-xl" />
+              ) : (
+                <WeeklySchedule
+                  krsItems={krsItems}
+                  onSelectCourse={() => onNavigate('presensi')}
+                  onOpenKulino={() => onNavigate('kulino')}
+                />
+              )}
+            </TabsContent>
+            <TabsContent value="calendar" className="mt-0">
+              <iframe
+                title="Kalender Akademik UDINUS"
+                src={KALENDER_AKADEMIK_URL}
+                className="h-[460px] w-full rounded-xl border bg-white"
+              />
+            </TabsContent>
+          </CardContent>
+        </Tabs>
+      </Card>
+
       <SectionCards summary={summary} loading={summaryLoading} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
-        <Card className="lg:col-span-3">
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
-            <div className="flex flex-col gap-1">
-              <CardTitle>Jadwal Hari Ini</CardTitle>
-              <CardDescription>Agenda perkuliahan hari ini</CardDescription>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => onNavigate('presensi')}>
-              Semua
-              <ArrowRight data-icon="inline-end" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {loadingWidgets ? (
-              <div className="flex flex-col gap-3">
-                {[1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-14 w-full rounded-lg" />
-                ))}
-              </div>
-            ) : jadwalList.length === 0 ? (
-              <div className="flex h-[200px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-center">
-                <div className="rounded-full bg-muted p-3">
-                  <Clock className="size-5 text-muted-foreground" />
-                </div>
-                <div className="flex flex-col gap-0.5 px-4">
-                  <p className="text-sm font-medium">Tidak ada jadwal hari ini</p>
-                  <p className="text-xs text-muted-foreground">
-                    Cek jadwal UTS atau UAS untuk melihat agenda ujian mendatang.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {jadwalList.slice(0, 4).map((item, idx) => {
-                  const matkul = String(
-                    item.nmmk ?? item.nama_mk ?? item.matkul ?? item.mata_kuliah ?? `Mata Kuliah ${idx + 1}`
-                  )
-                  const jam = String(item.sesi1 ?? item.jam ?? item.waktu ?? '—')
-                  const ruang = String(item.ruang1 ?? item.ruang ?? item.ruangan ?? '—')
-                  const klpk = item.klpk ? String(item.klpk) : ''
-                  const hadir =
-                    item.prsn_hadir !== null && item.prsn_hadir !== undefined
-                      ? Number(item.prsn_hadir)
-                      : null
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between gap-3 rounded-lg border p-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{matkul}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {klpk ? `${klpk} · ` : ''}Ruang {ruang}
-                          {hadir !== null ? ` · Hadir ${hadir.toFixed(0)}%` : ''}
-                        </p>
-                      </div>
-                      <Badge variant="secondary">{jam}</Badge>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </CardContent>
-          <CardFooter className="gap-2">
-            <Button variant="ghost" size="sm" onClick={() => onNavigate('jadwal-uts')}>
-              <CalendarDays data-icon="inline-start" />
-              Jadwal UTS
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => onNavigate('jadwal-uas')}>
-              <CalendarDays data-icon="inline-start" />
-              Jadwal UAS
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="lg:col-span-4">
+        <Card className="flex flex-col lg:col-span-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <div className="flex flex-col gap-1">
               <CardTitle>Perkembangan Indeks Prestasi</CardTitle>
@@ -347,11 +382,11 @@ export function OverviewView({
               <ArrowRight data-icon="inline-end" />
             </Button>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-1 flex-col">
             {loadingWidgets ? (
-              <Skeleton className="h-[240px] w-full rounded-lg" />
+              <Skeleton className="min-h-[240px] w-full flex-1 rounded-lg" />
             ) : chartData.length === 0 ? (
-              <div className="flex h-[240px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-center">
+              <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-center">
                 <div className="rounded-full bg-muted p-3">
                   <TrendingUp className="size-5 text-muted-foreground" />
                 </div>
@@ -363,7 +398,7 @@ export function OverviewView({
                 </div>
               </div>
             ) : (
-              <ChartContainer config={chartConfig} className="h-[240px] w-full">
+              <ChartContainer config={chartConfig} className="min-h-[240px] w-full flex-1">
                 <AreaChart data={chartData} margin={{ left: -12, right: 12, top: 8 }}>
                   <CartesianGrid vertical={false} />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
@@ -392,68 +427,94 @@ export function OverviewView({
             )}
           </CardContent>
         </Card>
-      </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
-        <Card className="lg:col-span-5">
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
-            <div className="flex flex-col gap-1">
-              <CardTitle>Kalender Akademik</CardTitle>
-              <CardDescription>Jadwal & kegiatan akademik UDINUS</CardDescription>
-            </div>
-            <Badge variant="outline">
-              <CalendarDays />
-              Jadwal & Kegiatan
-            </Badge>
-          </CardHeader>
-          <CardContent>
-            <iframe
-              title="Kalender Akademik UDINUS"
-              src={KALENDER_AKADEMIK_URL}
-              className="h-[420px] w-full rounded-lg border bg-white"
-            />
-          </CardContent>
-        </Card>
+        <div className="flex flex-col gap-4 lg:col-span-3">
+          {hasKulino && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                <div className="flex flex-col gap-0.5">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Laptop className="size-4 text-primary" />
+                    Deadline Kulino
+                  </CardTitle>
+                  <CardDescription>Tugas &amp; aktivitas kuliah Anda</CardDescription>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('kulino')}>
+                  Semua
+                  <ArrowRight data-icon="inline-end" />
+                </Button>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {kulinoEvents.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Tidak ada deadline tugas terdekat.</p>
+                ) : (
+                  kulinoEvents.slice(0, 3).map((ev) => {
+                    const courseName = ev.course?.fullname
+                      ? ev.course.fullname.replace(/^\[[^\]]+\]\s*/, '')
+                      : ev.course?.shortname || 'Mata Kuliah Kulino'
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => onNavigate('kulino')}
+                        className="flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors hover:bg-muted/40"
+                      >
+                        <ClipboardList className="mt-0.5 size-4 shrink-0 text-primary" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold">
+                            {ev.activityname || ev.name}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">{courseName}</p>
+                        </div>
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          {ev.timesort
+                            ? new Date(ev.timesort * 1000).toLocaleDateString('id-ID', {
+                                day: 'numeric',
+                                month: 'short',
+                              })
+                            : 'Jadwal'}
+                        </Badge>
+                      </button>
+                    )
+                  })
+                )}
+              </CardContent>
+            </Card>
+          )}
 
-        <div className="flex flex-col gap-4 lg:col-span-2">
-          <Card>
-            <CardHeader>
+          <Card className="flex-1">
+            <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
                 <GraduationCap className="size-4" />
-                Panduan Akademik
+                Panduan &amp; Akses Cepat
               </CardTitle>
-              <CardDescription>Panduan Akademik 2021–2024</CardDescription>
+              <CardDescription>Panduan Akademik UDINUS 2021-2024</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-col gap-3">
               <Button variant="outline" className="w-full" asChild>
                 <a href={PANDUAN_AKADEMIK_URL} target="_blank" rel="noreferrer">
                   <ExternalLink data-icon="inline-start" />
                   Buka panduan di tab baru
                 </a>
               </Button>
-            </CardContent>
-          </Card>
-
-          <Card className="flex-1">
-            <CardHeader>
-              <CardTitle className="text-base">Akses Cepat</CardTitle>
-              <CardDescription>Layanan akademik & keuangan</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              {QUICK_LINKS.map((link) => {
-                const Icon = link.icon
-                return (
-                  <Button
-                    key={link.value}
-                    variant="outline"
-                    className="justify-start"
-                    onClick={() => onNavigate(link.value)}
-                  >
-                    <Icon data-icon="inline-start" />
-                    <span className="truncate">{link.label}</span>
-                  </Button>
-                )
-              })}
+              <Separator />
+              <div className="grid grid-cols-2 gap-2">
+                {QUICK_LINKS.map((link) => {
+                  const Icon = link.icon
+                  return (
+                    <Button
+                      key={link.value}
+                      variant="ghost"
+                      size="sm"
+                      className="justify-start"
+                      onClick={() => onNavigate(link.value)}
+                    >
+                      <Icon data-icon="inline-start" />
+                      <span className="truncate">{link.label}</span>
+                    </Button>
+                  )
+                })}
+              </div>
             </CardContent>
           </Card>
         </div>

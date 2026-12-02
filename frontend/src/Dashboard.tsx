@@ -12,7 +12,7 @@ import { KulinoView } from '@/components/kulino-view'
 import { OverviewView } from '@/components/overview-view'
 import { type DashboardSummary } from '@/components/section-cards'
 import { SiteHeader } from '@/components/site-header'
-import { getJson } from './api'
+import { clearApiCache, getCachedJson, getJson } from './api'
 import {
   GrafikView,
   InfoPembayaranView,
@@ -88,12 +88,20 @@ function TabContent({
   refreshKey: number
   onRetry: () => void
 }) {
-  const [data, setData] = useState<unknown>(null)
+  const cached = getCachedJson<unknown>(path, token)
+  const [data, setData] = useState<unknown>(cached ?? null)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(cached === undefined)
 
   useEffect(() => {
     let alive = true
+    const hit = getCachedJson<unknown>(path, token)
+    if (hit !== undefined) {
+      setData(hit)
+      setError('')
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError('')
     getJson<unknown>(path, token)
@@ -147,6 +155,7 @@ export function Dashboard({ token, onLogout }: Props) {
   const [sisa, setSisa] = useState<unknown>()
 
   const handleRefresh = useCallback(() => {
+    clearApiCache()
     setRefreshKey((k) => k + 1)
   }, [])
 
