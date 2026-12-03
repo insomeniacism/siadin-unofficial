@@ -60,6 +60,51 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetMateriAjar(ctx) })
 	case "/presensi":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPresensi(ctx) })
+	case "/krs-online":
+		jenis := r.URL.Query().Get("jenis")
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetKrsOnline(ctx, jenis) })
+	case "/absensi-online":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var payload map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		jenis, _ := payload["jenis"].(string)
+		delete(payload, "jenis")
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) {
+			return c.SubmitAbsensiOnline(ctx, jenis, payload)
+		})
+	case "/konfirmasi-rps":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var payload map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		jenis, _ := payload["jenis"].(string)
+		var idMaster string
+		switch v := payload["id_master"].(type) {
+		case string:
+			idMaster = v
+		case float64:
+			idMaster = strconv.FormatInt(int64(v), 10)
+		}
+		if idMaster == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id_master is required"})
+			return
+		}
+		delete(payload, "jenis")
+		delete(payload, "id_master")
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) {
+			return c.KonfirmasiRps(ctx, jenis, idMaster, payload)
+		})
 	case "/tagihan":
 		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetTagihan(ctx) })
 	case "/info-pembayaran":
