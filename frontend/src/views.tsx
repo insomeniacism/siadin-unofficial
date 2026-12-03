@@ -48,6 +48,13 @@ import {
 import { Field as FormField, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -700,6 +707,428 @@ export function JadwalHariIniView({ data }: { data: unknown }) {
   )
 }
 
+/* ---------- Presensi Kuliah Online (SIADIN) ---------- */
+type JenisPresensi = 'online' | 'matr' | 'sa'
+
+type PresensiOnlineItem = {
+  prsn_hadir?: number | null
+  nmmk?: string
+  klpk?: string
+  kdmk?: string
+  kdds?: number | string
+  id_jadwal?: number | string
+  jam_mulai?: string | null
+  jam_selesai?: string | null
+  tgl_kuliah?: string
+  id_master?: number | string
+  rencana_rps?: string | null
+  realisasi_rps?: string | null
+  flag_konfirmasi?: number | null
+  jam_kul?: number | null
+  is_attend?: number | null
+  flag_kesesuaian_rps?: number | null
+}
+
+type PresensiOnlineGroup = {
+  jenis: JenisPresensi
+  title: string
+  items: PresensiOnlineItem[]
+}
+
+const PRESENSI_ONLINE_SOURCES: { jenis: JenisPresensi; title: string }[] = [
+  { jenis: 'online', title: 'Presensi Kuliah Online' },
+  { jenis: 'matr', title: 'Presensi Matrikulasi' },
+  { jenis: 'sa', title: 'Presensi Semester Antara' },
+]
+
+function RpsTextBlock({ label: heading, text }: { label: string; text?: string | null }) {
+  const lines = (text ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  return (
+    <div className="rounded-lg border bg-muted/40 p-3">
+      <p className="mb-1.5 text-xs font-semibold text-foreground">{heading}</p>
+      {lines.length > 0 ? (
+        <ul className="space-y-1 text-sm text-muted-foreground">
+          {lines.map((line, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span className="mt-0.5 text-primary">•</span>
+              <span>{line.startsWith('-') ? line.slice(1).trim() : line}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">Belum ada catatan.</p>
+      )}
+    </div>
+  )
+}
+
+export function PresensiOnlineSection({
+  token,
+  refreshKey,
+  onSubmitted,
+}: {
+  token: string
+  refreshKey: number
+  onSubmitted: () => void
+}) {
+  const [groups, setGroups] = useState<PresensiOnlineGroup[]>([])
+  const [loading, setLoading] = useState(true)
+  const [localRefresh, setLocalRefresh] = useState(0)
+
+  const [attendTarget, setAttendTarget] = useState<{
+    jenis: JenisPresensi
+    item: PresensiOnlineItem
+  } | null>(null)
+  const [attendComment, setAttendComment] = useState('')
+  const [submittingAttend, setSubmittingAttend] = useState(false)
+
+  const [rpsTarget, setRpsTarget] = useState<{
+    jenis: JenisPresensi
+    item: PresensiOnlineItem
+  } | null>(null)
+  const [rpsSesuai, setRpsSesuai] = useState<boolean | null>(null)
+  const [rpsComment, setRpsComment] = useState('')
+  const [submittingRps, setSubmittingRps] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    Promise.allSettled(
+      PRESENSI_ONLINE_SOURCES.map(async (src) => {
+        const res = await getJson<{
+          data?: { is_show?: number; jadwal?: PresensiOnlineItem[] }
+        }>(`/krs-online?jenis=${src.jenis}`, token)
+        return { src, data: res?.data }
+      })
+    )
+      .then((results) => {
+        if (!alive) return
+        const next: PresensiOnlineGroup[] = []
+        for (const r of results) {
+          if (r.status !== 'fulfilled') continue
+          const { src, data } = r.value
+          const jadwal = Array.isArray(data?.jadwal) ? data.jadwal : []
+          if (data?.is_show !== 0 && jadwal.length > 0) {
+            next.push({ jenis: src.jenis, title: src.title, items: jadwal })
+          }
+        }
+        setGroups(next)
+      })
+      .finally(() => alive && setLoading(false))
+    return () => {
+      alive = false
+    }
+  }, [token, refreshKey, localRefresh])
+
+  const reloadAll = () => {
+    clearApiCache(`siadin:${token}:/krs-online`)
+    clearApiCache(`siadin:${token}:/presensi`)
+    clearApiCache(`siadin:${token}:/jadwal-hari-ini`)
+    setLocalRefresh((n) => n + 1)
+    onSubmitted()
+  }
+
+  const handleConfirmAttend = async () => {
+    if (!attendTarget) return
+    setSubmittingAttend(true)
+    try {
+      await postJson(
+        '/absensi-online',
+        {
+          jenis: attendTarget.jenis,
+          comment: attendComment,
+          id_master: attendTarget.item.id_master,
+          kdds: attendTarget.item.kdds,
+        },
+        token
+      )
+      toast.success(`Presensi ${str(attendTarget.item.nmmk)} berhasil dicatat`)
+      setAttendTarget(null)
+      setAttendComment('')
+      reloadAll()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengirim presensi')
+    } finally {
+      setSubmittingAttend(false)
+    }
+  }
+
+  const handleConfirmRps = async () => {
+    if (!rpsTarget || rpsSesuai === null) return
+    if (!rpsSesuai && !rpsComment.trim()) {
+      toast.error('Harap isi alasan ketidaksesuaian RPS')
+      return
+    }
+    setSubmittingRps(true)
+    try {
+      await postJson(
+        '/konfirmasi-rps',
+        {
+          jenis: rpsTarget.jenis,
+          id_master: rpsTarget.item.id_master,
+          kesesuaian: rpsSesuai ? 1 : 0,
+          comment: rpsComment,
+        },
+        token
+      )
+      toast.success('Konfirmasi realisasi RPS berhasil dikirim')
+      setRpsTarget(null)
+      setRpsSesuai(null)
+      setRpsComment('')
+      reloadAll()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengirim konfirmasi RPS')
+    } finally {
+      setSubmittingRps(false)
+    }
+  }
+
+  if (loading) {
+    return <Skeleton className="h-36 w-full rounded-xl" />
+  }
+
+  if (groups.length === 0) {
+    return (
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Presensi Kuliah Online</CardTitle>
+          <CardDescription>
+            Belum ada sesi presensi online yang aktif hari ini.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      {groups.map((group) => (
+        <div key={group.jenis} className="flex flex-col gap-3">
+          <div>
+            <h3 className="text-lg font-semibold">{group.title}</h3>
+            <p className="text-sm text-muted-foreground">
+              {group.items.length} mata kuliah terjadwal
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {group.items.map((item, idx) => {
+              const pct =
+                item.prsn_hadir !== null && item.prsn_hadir !== undefined
+                  ? Number(item.prsn_hadir)
+                  : null
+              const isOpen = Number(item.jam_kul ?? 0) !== 0
+              const isAttend = Number(item.is_attend ?? 0) !== 0
+              const kesesuaian = item.flag_kesesuaian_rps
+              const canConfirmRps =
+                Number(item.flag_konfirmasi ?? 0) === 1 &&
+                (kesesuaian === null || kesesuaian === undefined)
+
+              return (
+                <Card key={`${group.jenis}-${String(item.id_master ?? idx)}`}>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-col gap-1">
+                        <CardTitle className="text-base">{str(item.nmmk)}</CardTitle>
+                        <CardDescription>
+                          {str(item.kdmk)} · Kelas {str(item.klpk)}
+                        </CardDescription>
+                      </div>
+                      {pct !== null && (
+                        <Badge variant={pct >= 75 ? 'secondary' : 'destructive'}>
+                          {pct.toFixed(1)}%
+                        </Badge>
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <CalendarIcon className="size-3.5" />
+                        {str(item.tgl_kuliah)}
+                      </span>
+                      {item.jam_mulai && item.jam_selesai && (
+                        <span className="flex items-center gap-1.5">
+                          <ClockIcon className="size-3.5" />
+                          {item.jam_mulai} - {item.jam_selesai}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="text-muted-foreground">Realisasi RPS:</span>
+                        {kesesuaian === 1 ? (
+                          <Badge variant="secondary">Sesuai</Badge>
+                        ) : kesesuaian === 0 ? (
+                          <Badge variant="destructive">Tidak Sesuai</Badge>
+                        ) : (
+                          <Badge variant="outline">Belum Dikonfirmasi</Badge>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canConfirmRps && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setRpsTarget({ jenis: group.jenis, item })
+                              setRpsSesuai(null)
+                              setRpsComment('')
+                            }}
+                          >
+                            Konfirmasi RPS
+                          </Button>
+                        )}
+
+                        {!isOpen ? (
+                          <Button size="sm" variant="secondary" disabled>
+                            Belum Jadwalnya
+                          </Button>
+                        ) : isAttend ? (
+                          <Button size="sm" variant="secondary" disabled>
+                            <CheckCircleIcon className="mr-1.5 size-4" />
+                            Berhasil Presensi
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setAttendTarget({ jenis: group.jenis, item })
+                              setAttendComment('')
+                            }}
+                          >
+                            Presensi Sekarang
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+
+      <Sheet
+        open={Boolean(attendTarget)}
+        onOpenChange={(open) => !open && !submittingAttend && setAttendTarget(null)}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Presensi Sekarang</SheetTitle>
+            <SheetDescription>
+              Konfirmasi kehadiran untuk mata kuliah{' '}
+              <span className="font-semibold text-foreground">
+                {str(attendTarget?.item.nmmk)}
+              </span>
+              .
+            </SheetDescription>
+          </SheetHeader>
+          <div className="mt-6 flex flex-col gap-4">
+            <FormField>
+              <FieldLabel htmlFor="attend-comment">Catatan (Opsional)</FieldLabel>
+              <Input
+                id="attend-comment"
+                placeholder="Tambahkan catatan jika diperlukan"
+                value={attendComment}
+                onChange={(e) => setAttendComment(e.target.value)}
+              />
+            </FormField>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={submittingAttend}
+                onClick={() => setAttendTarget(null)}
+              >
+                Batal
+              </Button>
+              <Button disabled={submittingAttend} onClick={handleConfirmAttend}>
+                {submittingAttend ? 'Memproses...' : 'Ya, Presensi'}
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={Boolean(rpsTarget)}
+        onOpenChange={(open) => !open && !submittingRps && setRpsTarget(null)}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Konfirmasi Realisasi RPS</SheetTitle>
+            <SheetDescription>
+              Apakah Rencana RPS mata kuliah{' '}
+              <span className="font-semibold text-foreground">
+                {str(rpsTarget?.item.nmmk)}
+              </span>{' '}
+              hari ini sesuai dengan pembelajaran?
+            </SheetDescription>
+          </SheetHeader>
+          <div className="mt-6 flex flex-col gap-4">
+            <RpsTextBlock label="Rencana RPS" text={rpsTarget?.item.rencana_rps} />
+            <RpsTextBlock label="Realisasi RPS" text={rpsTarget?.item.realisasi_rps} />
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant={rpsSesuai === true ? 'default' : 'outline'}
+                onClick={() => setRpsSesuai(true)}
+              >
+                Sesuai
+              </Button>
+              <Button
+                type="button"
+                variant={rpsSesuai === false ? 'destructive' : 'outline'}
+                onClick={() => setRpsSesuai(false)}
+              >
+                Tidak Sesuai
+              </Button>
+            </div>
+
+            {rpsSesuai === false && (
+              <FormField>
+                <FieldLabel htmlFor="rps-comment">Alasan Ketidaksesuaian</FieldLabel>
+                <Input
+                  id="rps-comment"
+                  placeholder="Jelaskan alasan ketidaksesuaian"
+                  value={rpsComment}
+                  onChange={(e) => setRpsComment(e.target.value)}
+                />
+              </FormField>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                disabled={submittingRps}
+                onClick={() => setRpsTarget(null)}
+              >
+                Batal
+              </Button>
+              <Button
+                disabled={
+                  submittingRps ||
+                  rpsSesuai === null ||
+                  (rpsSesuai === false && !rpsComment.trim())
+                }
+                onClick={handleConfirmRps}
+              >
+                {submittingRps ? 'Mengirim...' : 'Kirim Konfirmasi'}
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </div>
+  )
+}
+
 /* ---------- Gabungan Jadwal Hari Ini & Presensi ---------- */
 export function JadwalPresensiView({
   presensiData,
@@ -712,6 +1141,7 @@ export function JadwalPresensiView({
 }) {
   const [jadwalData, setJadwalData] = useState<unknown>(null)
   const [loadingJadwal, setLoadingJadwal] = useState(true)
+  const [localTick, setLocalTick] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -723,10 +1153,16 @@ export function JadwalPresensiView({
     return () => {
       alive = false
     }
-  }, [token, refreshKey])
+  }, [token, refreshKey, localTick])
 
   return (
     <div className="flex flex-col gap-6">
+      <PresensiOnlineSection
+        token={token}
+        refreshKey={refreshKey}
+        onSubmitted={() => setLocalTick((n) => n + 1)}
+      />
+      <Separator />
       {loadingJadwal ? (
         <Skeleton className="h-32 w-full rounded-xl" />
       ) : (

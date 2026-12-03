@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -219,6 +220,75 @@ func (c *Client) GetPresensi(ctx context.Context) (map[string]interface{}, error
 	var resp map[string]interface{}
 	err := c.request(ctx, http.MethodGet, "api/v1/siadin/get-presensi", &resp)
 	return resp, err
+}
+
+func (c *Client) postJSON(ctx context.Context, endpoint string, payload interface{}) (map[string]interface{}, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		msg, _ := io.ReadAll(res.Body)
+		return nil, fmt.Errorf("request failed status %d: %s", res.StatusCode, string(msg))
+	}
+	var resp map[string]interface{}
+	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func onlinePresensiEndpoint(base string, jenis string) (string, error) {
+	switch jenis {
+	case "", "online":
+		return base, nil
+	case "matr":
+		return base + "-matr", nil
+	case "sa":
+		return base + "-sa", nil
+	default:
+		return "", fmt.Errorf("jenis presensi tidak dikenal: %s", jenis)
+	}
+}
+
+func (c *Client) GetKrsOnline(ctx context.Context, jenis string) (map[string]interface{}, error) {
+	ep, err := onlinePresensiEndpoint("api/v1/siadin/get-krs-online", jenis)
+	if err != nil {
+		return nil, err
+	}
+	var resp map[string]interface{}
+	err = c.request(ctx, http.MethodGet, ep, &resp)
+	return resp, err
+}
+
+func (c *Client) SubmitAbsensiOnline(ctx context.Context, jenis string, payload map[string]interface{}) (map[string]interface{}, error) {
+	ep, err := onlinePresensiEndpoint("api/v1/siadin/absensi-online", jenis)
+	if err != nil {
+		return nil, err
+	}
+	return c.postJSON(ctx, ep, payload)
+}
+
+func (c *Client) KonfirmasiRps(ctx context.Context, jenis string, idMaster string, payload map[string]interface{}) (map[string]interface{}, error) {
+	ep, err := onlinePresensiEndpoint("api/v1/siadin/konfirmasi-rps", jenis)
+	if err != nil {
+		return nil, err
+	}
+	return c.postJSON(ctx, ep+"?id_master="+url.QueryEscape(idMaster), payload)
 }
 
 // Keuangan
