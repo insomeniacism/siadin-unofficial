@@ -53,12 +53,13 @@ import { Input } from '@/components/ui/input'
 import { RichHtml } from '@/components/rich-html'
 import { Separator } from '@/components/ui/separator'
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -1179,22 +1180,42 @@ export function PresensiOnlineSection({
         </div>
       ))}
 
-      <Sheet
+      <Dialog
         open={Boolean(attendTarget)}
         onOpenChange={(open) => !open && !submittingAttend && setAttendTarget(null)}
       >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Presensi Sekarang</SheetTitle>
-            <SheetDescription>
-              Konfirmasi kehadiran untuk mata kuliah{' '}
-              <span className="font-semibold text-foreground">
-                {str(attendTarget?.item.nmmk)}
-              </span>
-              .
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 flex flex-col gap-4">
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Konfirmasi Presensi</DialogTitle>
+            <DialogDescription>
+              Pastikan jadwal kuliah sesuai sebelum mencatat kehadiran.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4">
+            {attendTarget && (
+              <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/40 p-3.5">
+                <p className="text-sm font-semibold text-foreground">
+                  {str(attendTarget.item.nmmk)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {str(attendTarget.item.kdmk)} · Kelas {str(attendTarget.item.klpk)}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5">
+                    <CalendarIcon className="size-3.5" />
+                    {str(attendTarget.item.tgl_kuliah)}
+                  </span>
+                  {attendTarget.item.jam_mulai && attendTarget.item.jam_selesai && (
+                    <span className="flex items-center gap-1.5">
+                      <ClockIcon className="size-3.5" />
+                      {attendTarget.item.jam_mulai} - {attendTarget.item.jam_selesai}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <FormField>
               <FieldLabel htmlFor="attend-comment">Catatan (Opsional)</FieldLabel>
               <Input
@@ -1204,42 +1225,46 @@ export function PresensiOnlineSection({
                 onChange={(e) => setAttendComment(e.target.value)}
               />
             </FormField>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                disabled={submittingAttend}
-                onClick={() => setAttendTarget(null)}
-              >
-                Batal
-              </Button>
-              <Button disabled={submittingAttend} onClick={handleConfirmAttend}>
-                {submittingAttend ? 'Memproses...' : 'Ya, Presensi'}
-              </Button>
-            </div>
           </div>
-        </SheetContent>
-      </Sheet>
 
-      <Sheet
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={submittingAttend}
+              onClick={() => setAttendTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button disabled={submittingAttend} onClick={handleConfirmAttend}>
+              {!submittingAttend && <CheckCircleIcon className="mr-1.5 size-4" />}
+              {submittingAttend ? 'Memproses...' : 'Ya, Presensi'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={Boolean(rpsTarget)}
         onOpenChange={(open) => !open && !submittingRps && setRpsTarget(null)}
       >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>Konfirmasi Realisasi RPS</SheetTitle>
-            <SheetDescription>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Konfirmasi Realisasi RPS</DialogTitle>
+            <DialogDescription>
               Apakah Rencana RPS mata kuliah{' '}
               <span className="font-semibold text-foreground">
                 {str(rpsTarget?.item.nmmk)}
               </span>{' '}
-              hari ini sesuai dengan pembelajaran?
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 flex flex-col gap-4">
+              ({str(rpsTarget?.item.kdmk)} · Kelas {str(rpsTarget?.item.klpk)}) hari ini sesuai
+              dengan pembelajaran?
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4">
             <RpsTextBlock label="Rencana RPS" text={rpsTarget?.item.rencana_rps} />
             <RpsTextBlock label="Realisasi RPS" text={rpsTarget?.item.realisasi_rps} />
 
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <Button
                 type="button"
                 variant={rpsSesuai === true ? 'default' : 'outline'}
@@ -1267,29 +1292,29 @@ export function PresensiOnlineSection({
                 />
               </FormField>
             )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                variant="outline"
-                disabled={submittingRps}
-                onClick={() => setRpsTarget(null)}
-              >
-                Batal
-              </Button>
-              <Button
-                disabled={
-                  submittingRps ||
-                  rpsSesuai === null ||
-                  (rpsSesuai === false && !rpsComment.trim())
-                }
-                onClick={handleConfirmRps}
-              >
-                {submittingRps ? 'Mengirim...' : 'Kirim Konfirmasi'}
-              </Button>
-            </div>
           </div>
-        </SheetContent>
-      </Sheet>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={submittingRps}
+              onClick={() => setRpsTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              disabled={
+                submittingRps ||
+                rpsSesuai === null ||
+                (rpsSesuai === false && !rpsComment.trim())
+              }
+              onClick={handleConfirmRps}
+            >
+              {submittingRps ? 'Mengirim...' : 'Kirim Konfirmasi'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
