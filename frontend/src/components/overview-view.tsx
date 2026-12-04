@@ -228,7 +228,14 @@ export function OverviewView({
     const krsBody = unwrapObj(krsRaw)
     const totalSks = krsItems.reduce((acc, item) => acc + (Number(item.sks) || 0), 0)
     const khsBody = unwrapObj(khsRaw)
-    const ips = khsBody.ips ? String(khsBody.ips) : '0.00'
+    const ipsNum = Number(khsBody.ips)
+    const ips =
+      khsBody.ips !== undefined &&
+      khsBody.ips !== null &&
+      Number.isFinite(ipsNum) &&
+      ipsNum > 0
+        ? ipsNum.toFixed(2)
+        : '--'
     const ta = krsBody.ta ? String(krsBody.ta) : khsBody.ta ? String(khsBody.ta) : 'Semester Aktif'
     return {
       totalMatkul: krsItems.length,
