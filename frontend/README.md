@@ -1,32 +1,25 @@
-# React + TypeScript + Vite
+# SiAdin+ Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Antarmuka web React + TypeScript + Vite untuk **SiAdin+ (Unofficial)**.
 
-Currently, two official plugins are available:
+## Struktur Utama
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `src/App.tsx` — Entry point aplikasi, manajemen sesi token, dan routing publik `/docs`
+- `src/LoginPage.tsx` — Halaman login SiAdin & Kulino beserta footer open source
+- `src/Dashboard.tsx` — Layout utama dengan sidebar, header, bottom navigation mobile, dan router tab
+- `src/views.tsx` — Tampilan halaman SiAdin (Profil + Dosen Wali, Presensi Online + RPS, Pengumuman, KRS, KHS, Jadwal Ujian, Tagihan, Surat, Skripsi)
+- `src/components/overview-view.tsx` — Halaman Dashboard utama (hero card, banner presensi aktif, pengumuman dosen, jadwal mingguan, grafik IP, deadline Kulino)
+- `src/components/kulino-view.tsx` — Portal LMS Kulino (daftar kelas, sub-tab materi/tugas/forum/kuis, preview & upload tugas, balas forum)
+- `src/components/api-docs-view.tsx` — Wrapper dokumentasi API interaktif Scalar (`/api/docs`)
+- `src/components/site-header.tsx` — Header, breadcrumb, toggle tema gelap/terang, dan navigasi cepat (`Ctrl+K` / `⌘K`)
+- `src/components/app-footer.tsx` — Footer informasi proyek open source & tautan dokumentasi API
+- `src/api.ts` — Helper HTTP client, caching respons, dan unduhan PDF
 
-## React Compiler
+## Skrip
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm run dev      # Menjalankan Vite dev server (:5173, proxy /api -> localhost:8080)
+npm run build    # Type-check TypeScript (tsc -b) dan build produksi (vite build)
+npm run lint     # Menjalankan linter (oxlint)
+npm run preview  # Preview hasil build produksi
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.

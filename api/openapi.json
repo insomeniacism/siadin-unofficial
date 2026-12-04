@@ -1,0 +1,694 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SiAdin+ Unofficial API",
+    "version": "1.0.0",
+    "description": "API proxy dan gateway terpadu untuk SiAdin Mahasiswa (api.dinus.ac.id) dan LMS Kulino (kulino.dinus.ac.id). Kredensial pengguna diteruskan langsung ke server resmi UDINUS dan tidak disimpan di server ini."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Origin aktif (lokal / Vercel)"
+    }
+  ],
+  "tags": [
+    { "name": "Auth", "description": "Autentikasi SiAdin & Kulino" },
+    { "name": "Profil & Administrasi", "description": "Biodata mahasiswa, status KTM, e-ticket, heregistrasi, dan sertifikat" },
+    { "name": "Akademik & Nilai", "description": "KRS, KHS, transkrip, grafik IP, materi ajar, dan kuisioner" },
+    { "name": "Jadwal & Presensi Online", "description": "Jadwal kuliah/ujian, rekap kehadiran, presensi online, dan konfirmasi RPS" },
+    { "name": "Pengumuman", "description": "Pengumuman dosen dan informasi akademik resmi" },
+    { "name": "Keuangan", "description": "Tagihan reguler, non-reguler, dan metode pembayaran" },
+    { "name": "Dokumen & PDF", "description": "Unduhan dokumen PDF resmi (KRS, KHS, Transkrip, Surat, Dinus Inside)" },
+    { "name": "Kulino LMS", "description": "Integrasi Moodle Web Service untuk kelas, tugas, materi, dan forum" },
+    { "name": "Meta", "description": "Informasi layanan dan spesifikasi OpenAPI" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "SiadinBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Access token dari POST /api/login (data.access_token)"
+      },
+      "KulinoToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Kulino-Token",
+        "description": "Moodle Web Service token (wstoken) dari /api/login atau /api/kulino/login"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string" }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": { "type": "string", "example": "F12.2026.00243" },
+          "password": { "type": "string", "format": "password" }
+        }
+      },
+      "StandardEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "integer", "example": 200 },
+          "message": { "type": "string", "example": "Success" },
+          "data": {}
+        }
+      },
+      "PdfResponse": {
+        "description": "File PDF biner (application/pdf)",
+        "content": {
+          "application/pdf": {
+            "schema": { "type": "string", "format": "binary" }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api": {
+      "get": {
+        "tags": ["Meta"],
+        "summary": "Informasi layanan & daftar ringkas endpoint",
+        "responses": {
+          "200": {
+            "description": "Metadata API",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": ["Meta"],
+        "summary": "Spesifikasi OpenAPI 3.1 (JSON)",
+        "responses": {
+          "200": {
+            "description": "Dokumen OpenAPI JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/docs": {
+      "get": {
+        "tags": ["Meta"],
+        "summary": "Halaman Scalar API Reference standalone",
+        "parameters": [
+          {
+            "name": "theme",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["light", "dark"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Halaman HTML dokumentasi API",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/api/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Login SiAdin & Kulino sekaligus",
+        "description": "Mengautentikasi ke SiAdin dan secara paralel mencoba memperoleh wstoken Kulino.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "boolean" },
+                    "message": { "type": "string" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": { "type": "integer" },
+                        "access_token": { "type": "string" },
+                        "refresh_token": { "type": "string" },
+                        "expired_at": { "type": "string" }
+                      }
+                    },
+                    "kulino": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "wstoken": { "type": "string" },
+                        "userid": { "type": "integer" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Kredensial salah", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/profile": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Profil lengkap mahasiswa & kontak dosen wali",
+        "responses": { "200": { "description": "Data profil", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/update-profile": {
+      "post": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Perbarui biodata mahasiswa",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+        },
+        "responses": { "200": { "description": "Biodata diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/mini-profile": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Ringkasan profil (NIM, nama, foto, email)",
+        "responses": { "200": { "description": "Mini profile", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/sisa-masa-studi": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Sisa masa studi mahasiswa",
+        "responses": { "200": { "description": "Tahun, bulan, hari tersisa", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/status-eticket": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Status kelengkapan berkas e-ticket (KTP, KK, Ijazah)",
+        "responses": { "200": { "description": "Status berkas", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/no-ktm": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Nomor Kartu Tanda Mahasiswa (KTM)",
+        "responses": { "200": { "description": "Info KTM", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/heregistrasi": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Status heregistrasi mahasiswa",
+        "responses": { "200": { "description": "Status heregistrasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/sertifikat-eligibility": {
+      "get": {
+        "tags": ["Profil & Administrasi"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Kelayakan sertifikat Dinus Inside",
+        "responses": { "200": { "description": "Status kelayakan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/grafik": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Riwayat IPS dan IPK per semester",
+        "responses": { "200": { "description": "Data grafik IP", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/krs": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Kartu Rencana Studi (KRS) semester aktif",
+        "responses": { "200": { "description": "Data KRS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/krs-lalu": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Riwayat KRS semester sebelumnya",
+        "responses": { "200": { "description": "Riwayat KRS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/khs": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Kartu Hasil Studi (KHS) semester aktif",
+        "responses": { "200": { "description": "Data KHS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/khs-lalu": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Riwayat KHS semester sebelumnya",
+        "responses": { "200": { "description": "Riwayat KHS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/transkrip": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Transkrip nilai kumulatif",
+        "responses": { "200": { "description": "Daftar nilai transkrip", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/materi-ajar": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Daftar materi ajar perkuliahan di SiAdin",
+        "responses": { "200": { "description": "Materi ajar", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/kuisioner-uts": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Status & daftar kuisioner UTS",
+        "responses": { "200": { "description": "Status kuisioner UTS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/kuisioner-uas": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Status & daftar kuisioner UAS",
+        "responses": { "200": { "description": "Status kuisioner UAS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/skripsi": {
+      "get": {
+        "tags": ["Akademik & Nilai"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Informasi tugas akhir / skripsi",
+        "responses": { "200": { "description": "Data skripsi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/jadwal-hari-ini": {
+      "get": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Jadwal kuliah hari ini",
+        "responses": { "200": { "description": "Jadwal hari ini", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/jadwal-uts": {
+      "get": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Jadwal Ujian Tengah Semester (UTS)",
+        "responses": { "200": { "description": "Jadwal UTS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/jadwal-uas": {
+      "get": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Jadwal Ujian Akhir Semester (UAS)",
+        "responses": { "200": { "description": "Jadwal UAS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/presensi": {
+      "get": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Rekap kehadiran per mata kuliah",
+        "responses": { "200": { "description": "Rekap presensi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/krs-online": {
+      "get": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Daftar sesi presensi kuliah online aktif",
+        "parameters": [
+          {
+            "name": "jenis",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["online", "matr", "sa"], "default": "online" }
+          }
+        ],
+        "responses": { "200": { "description": "Sesi presensi online", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/absensi-online": {
+      "post": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Kirim presensi kuliah online",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["id_master", "kdds"],
+                "properties": {
+                  "jenis": { "type": "string", "enum": ["online", "matr", "sa"], "default": "online" },
+                  "id_master": { "type": "integer", "example": 144330 },
+                  "kdds": { "type": "integer", "example": 2427 },
+                  "comment": { "type": "string", "default": "" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Presensi tercatat", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/konfirmasi-rps": {
+      "post": {
+        "tags": ["Jadwal & Presensi Online"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Konfirmasi kesesuaian realisasi RPS perkuliahan",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["id_master", "kesesuaian"],
+                "properties": {
+                  "jenis": { "type": "string", "enum": ["online", "matr", "sa"], "default": "online" },
+                  "id_master": { "type": "integer", "example": 144330 },
+                  "kesesuaian": { "type": "integer", "enum": [0, 1], "description": "1 = Sesuai, 0 = Tidak Sesuai" },
+                  "comment": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Konfirmasi RPS tersimpan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/pengumuman-dosen": {
+      "get": {
+        "tags": ["Pengumuman"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Pengumuman & link grup dari dosen mata kuliah",
+        "responses": { "200": { "description": "Daftar pengumuman dosen", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/pengumuman-akademik": {
+      "get": {
+        "tags": ["Pengumuman"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Pengumuman resmi akademik fakultas/prodi",
+        "responses": { "200": { "description": "Daftar pengumuman akademik", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/info-akademik": {
+      "get": {
+        "tags": ["Pengumuman"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Informasi penting akademik",
+        "responses": { "200": { "description": "Info akademik", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/tagihan": {
+      "get": {
+        "tags": ["Keuangan"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Rincian tagihan & status pembayaran semester aktif",
+        "responses": { "200": { "description": "Data tagihan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/tagihan-nonreg": {
+      "get": {
+        "tags": ["Keuangan"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Daftar tagihan non-reguler",
+        "responses": { "200": { "description": "Tagihan non-reguler", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/info-pembayaran": {
+      "get": {
+        "tags": ["Keuangan"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Virtual account & panduan pembayaran bank",
+        "responses": { "200": { "description": "Metode pembayaran", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/permohonan-surat": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Status pengajuan surat keterangan",
+        "responses": { "200": { "description": "Data permohonan surat", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/permohonan-aktif": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Riwayat permohonan surat keterangan aktif kuliah",
+        "responses": { "200": { "description": "Riwayat surat aktif", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/permohonan-cuti": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Riwayat permohonan cuti kuliah",
+        "responses": { "200": { "description": "Riwayat cuti", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/permohonan-tunjangan": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Riwayat permohonan surat tunjangan",
+        "responses": { "200": { "description": "Riwayat surat tunjangan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StandardEnvelope" } } } } }
+      }
+    },
+    "/api/kartu-krs": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Unduh PDF Kartu KRS",
+        "parameters": [
+          { "name": "ta", "in": "query", "required": true, "schema": { "type": "string", "example": "20261" } }
+        ],
+        "responses": { "200": { "$ref": "#/components/schemas/PdfResponse" } }
+      }
+    },
+    "/api/kartu-khs": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Unduh PDF Kartu KHS",
+        "parameters": [
+          { "name": "ta", "in": "query", "required": true, "schema": { "type": "string", "example": "20261" } }
+        ],
+        "responses": { "200": { "$ref": "#/components/schemas/PdfResponse" } }
+      }
+    },
+    "/api/transkrip-pdf": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Unduh PDF Transkrip Nilai",
+        "responses": { "200": { "$ref": "#/components/schemas/PdfResponse" } }
+      }
+    },
+    "/api/surat-pdf": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Unduh PDF surat yang telah divalidasi",
+        "parameters": [
+          { "name": "id", "in": "query", "required": true, "schema": { "type": "string", "example": "15068" } },
+          { "name": "letter_type", "in": "query", "required": true, "schema": { "type": "string", "example": "aktif" } }
+        ],
+        "responses": { "200": { "$ref": "#/components/schemas/PdfResponse" } }
+      }
+    },
+    "/api/sertifikat-dinus-inside": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Unduh PDF Sertifikat Dinus Inside",
+        "responses": { "200": { "$ref": "#/components/schemas/PdfResponse" } }
+      }
+    },
+    "/api/cocard-dinus-inside": {
+      "get": {
+        "tags": ["Dokumen & PDF"],
+        "security": [{ "SiadinBearer": [] }],
+        "summary": "Unduh PDF Co-Card Dinus Inside",
+        "responses": { "200": { "$ref": "#/components/schemas/PdfResponse" } }
+      }
+    },
+    "/api/kulino/login": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "summary": "Login langsung ke LMS Kulino via SANTUN / Moodle Mobile",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } }
+        },
+        "responses": { "200": { "description": "Token wstoken & userid Kulino", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/courses": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Daftar kelas yang diikuti mahasiswa di Kulino",
+        "parameters": [
+          { "name": "userid", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Daftar course", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/events": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Agenda dan deadline tugas Kulino",
+        "responses": { "200": { "description": "Daftar event kalender", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/course-contents": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Daftar topik dan modul di dalam satu kelas",
+        "parameters": [
+          { "name": "courseid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Konten course", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/file": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Proxy unduh/preview file materi Kulino",
+        "parameters": [
+          { "name": "url", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Stream file" } }
+      }
+    },
+    "/api/kulino/assign": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Daftar tugas (assignment) dalam satu kelas",
+        "parameters": [
+          { "name": "courseid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Daftar tugas", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/assign-status": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Status pengumpulan & nilai tugas",
+        "parameters": [
+          { "name": "assignid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Status submission", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/assign-submit": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Upload dan kirim file tugas ke Kulino",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["assignid", "file"],
+                "properties": {
+                  "assignid": { "type": "integer" },
+                  "submit": { "type": "string", "enum": ["0", "1"], "default": "1" },
+                  "file": { "type": "string", "format": "binary" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Tugas berhasil dikirim", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/forum": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Daftar thread diskusi di dalam satu forum",
+        "parameters": [
+          { "name": "forumid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Daftar diskusi", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/forum-posts": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Daftar post/balasan di dalam satu thread diskusi",
+        "parameters": [
+          { "name": "discussionid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Daftar post", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/forum-reply": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Kirim balasan ke thread diskusi forum",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["postid", "message"],
+                "properties": {
+                  "postid": { "type": "integer" },
+                  "subject": { "type": "string" },
+                  "message": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Balasan terkirim", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    }
+  }
+}

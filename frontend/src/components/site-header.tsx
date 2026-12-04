@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Moon, RefreshCw, Sun } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Moon, RefreshCw, Search, Sun, UserCircle } from 'lucide-react'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -9,15 +9,25 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { NAV_GROUPS } from './nav-config'
 
 type SiteHeaderProps = {
   groupTitle: string
   pageTitle: string
   onNavigateHome: () => void
   onRefresh: () => void
+  onSelectTab?: (value: string) => void
 }
 
 export function SiteHeader({
@@ -25,10 +35,13 @@ export function SiteHeader({
   pageTitle,
   onNavigateHome,
   onRefresh,
+  onSelectTab,
 }: SiteHeaderProps) {
   const [dark, setDark] = useState(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   )
+  const [jumpOpen, setJumpOpen] = useState(false)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     const saved = localStorage.getItem('siadin_theme')
@@ -41,6 +54,18 @@ export function SiteHeader({
     }
   }, [])
 
+  useEffect(() => {
+    if (!onSelectTab) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setJumpOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onSelectTab])
+
   function toggleTheme() {
     const next = !dark
     setDark(next)
@@ -48,51 +73,160 @@ export function SiteHeader({
     localStorage.setItem('siadin_theme', next ? 'dark' : 'light')
   }
 
+  const allItems = useMemo(() => {
+    const items = NAV_GROUPS.flatMap((group) =>
+      group.items.map((item) => ({
+        group: group.title,
+        value: item.value,
+        label: item.label,
+        icon: item.icon,
+      }))
+    )
+    items.push({
+      group: 'Akademik',
+      value: 'profile',
+      label: 'Profil Mahasiswa',
+      icon: UserCircle,
+    })
+    return items
+  }, [])
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return allItems
+    return allItems.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        item.value.toLowerCase().includes(q)
+    )
+  }, [allItems, query])
+
+  function handleSelect(value: string) {
+    setJumpOpen(false)
+    setQuery('')
+    onSelectTab?.(value)
+  }
+
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear lg:px-6">
-      <div className="flex items-center gap-2">
-        <SidebarTrigger className="-ml-1" />
-        <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem className="hidden md:block">
-              <BreadcrumbLink asChild>
-                <button type="button" onClick={onNavigateHome}>
-                  SiAdin+
-                </button>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator className="hidden md:block" />
-            <BreadcrumbItem className="hidden sm:block">
-              <span className="text-muted-foreground">{groupTitle}</span>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator className="hidden sm:block" />
-            <BreadcrumbItem>
-              <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-      </div>
+    <>
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear lg:px-6">
+        <div className="flex items-center gap-2">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
+          <Breadcrumb>
+            <BreadcrumbList>
+              <BreadcrumbItem className="hidden md:block">
+                <BreadcrumbLink asChild>
+                  <button type="button" onClick={onNavigateHome}>
+                    SiAdin+
+                  </button>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="hidden md:block" />
+              <BreadcrumbItem className="hidden sm:block">
+                <span className="text-muted-foreground">{groupTitle}</span>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="hidden sm:block" />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+        </div>
 
-      <div className="flex items-center gap-1">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" onClick={onRefresh} aria-label="Muat ulang data">
-              <RefreshCw />
+        <div className="flex items-center gap-1">
+          {onSelectTab && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mr-1 h-8 gap-2 px-2.5 text-xs text-muted-foreground"
+              onClick={() => {
+                setQuery('')
+                setJumpOpen(true)
+              }}
+            >
+              <Search className="size-3.5" />
+              <span className="hidden sm:inline">Cari menu...</span>
+              <kbd className="hidden rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/70 md:inline">
+                ⌘K
+              </kbd>
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>Muat ulang data</TooltipContent>
-        </Tooltip>
+          )}
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Ubah tema">
-              {dark ? <Sun /> : <Moon />}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{dark ? 'Mode Terang' : 'Mode Gelap'}</TooltipContent>
-        </Tooltip>
-      </div>
-    </header>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" onClick={onRefresh} aria-label="Muat ulang data">
+                <RefreshCw />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Muat ulang data</TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Ubah tema">
+                {dark ? <Sun /> : <Moon />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{dark ? 'Mode Terang' : 'Mode Gelap'}</TooltipContent>
+          </Tooltip>
+        </div>
+      </header>
+
+      <Sheet open={jumpOpen} onOpenChange={setJumpOpen}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Navigasi Cepat</SheetTitle>
+            <SheetDescription>
+              Ketik nama menu untuk berpindah halaman dengan cepat (Ctrl+K / ⌘K)
+            </SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 flex flex-col gap-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filteredItems.length > 0) {
+                    handleSelect(filteredItems[0].value)
+                  }
+                }}
+                placeholder="Cari KRS, Presensi, Kulino, API Docs..."
+                className="pl-9"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              {filteredItems.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  Tidak ada menu yang cocok.
+                </p>
+              ) : (
+                filteredItems.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <Button
+                      key={item.value}
+                      variant="ghost"
+                      className="justify-between px-3 py-2 text-left"
+                      onClick={() => handleSelect(item.value)}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="size-4 text-muted-foreground" />
+                        <span>{item.label}</span>
+                      </span>
+                      <span className="text-xs text-muted-foreground">{item.group}</span>
+                    </Button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
   )
 }

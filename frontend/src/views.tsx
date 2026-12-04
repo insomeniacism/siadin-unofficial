@@ -12,6 +12,7 @@ import {
   ClockIcon,
   CopyIcon,
   CreditCardIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
@@ -21,6 +22,8 @@ import {
   InboxIcon,
   MailIcon,
   MapPinIcon,
+  MegaphoneIcon,
+  MessageSquareIcon,
   PencilIcon,
   PhoneIcon,
   SaveIcon,
@@ -65,7 +68,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { DataView } from '@/components/DataView'
-import { clearApiCache, getJson, postJson } from '@/api'
+import { clearApiCache, downloadSiadinPdf, getJson, postJson } from '@/api'
 import { label, photoUrl, rupiah, tanggal } from '@/lib/format'
 
 type AnyObj = Record<string, unknown>
@@ -136,7 +139,14 @@ export function EmptyState({
 function StatusBadge({ ok, children }: { ok: boolean | number; children: ReactNode }) {
   const isTrue = Boolean(ok)
   return (
-    <Badge variant={isTrue ? 'secondary' : 'destructive'}>
+    <Badge
+      variant="outline"
+      className={
+        isTrue
+          ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+          : 'border-destructive/30 bg-destructive/10 text-destructive dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-300'
+      }
+    >
       {isTrue ? <CheckCircleIcon /> : <XCircleIcon />}
       {children}
     </Badge>
@@ -394,6 +404,12 @@ export function ProfileView({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{str(body.akdm_stat, 'Status')}</Badge>
+            {body.kelas ? (
+              <Badge variant="outline">Kelas {String(body.kelas)}</Badge>
+            ) : null}
+            {body.status_foto ? (
+              <Badge variant="secondary">{String(body.status_foto)}</Badge>
+            ) : null}
             <StatusBadge ok={Number(body.is_bayar)}>
               {Number(body.is_bayar) ? 'Pembayaran Lunas' : 'Belum Lunas'}
             </StatusBadge>
@@ -437,8 +453,20 @@ export function ProfileView({
           <Field k="warga_negara" v={str(body.warga_negara)} icon={UsersIcon} />
           <Field k="status_pernikahan" v={str(body.marital)} icon={UsersIcon} />
           <Field k="status_akademik" v={str(body.akdm_stat)} icon={FileTextIcon} />
+          {body.nisn ? <Field k="NISN" v={String(body.nisn)} icon={FileTextIcon} /> : null}
+          {body.nik ? <Field k="NIK" v={String(body.nik)} icon={FileTextIcon} /> : null}
+          {body.email_lain_1 ? (
+            <Field k="Email Alternatif" v={String(body.email_lain_1)} icon={MailIcon} />
+          ) : null}
+          {body.url_blog ? (
+            <Field k="Blog / Website" v={String(body.url_blog)} icon={ExternalLinkIcon} />
+          ) : null}
         </CardContent>
       </Card>
+
+      {(body.dosen || body.npp_dosen || body.email_dosen || body.wa_dosen || body.hp_dosen) && (
+        <DosenWaliCard body={body} />
+      )}
 
       <Card>
         <CardHeader>
@@ -472,9 +500,125 @@ export function ProfileView({
           <Field k="telp_ortu" v={str(body.telp_ortu)} icon={PhoneIcon} />
         </CardContent>
       </Card>
+
+      {token && <ProfileAdminCard token={token} />}
         </>
       )}
     </div>
+  )
+}
+
+function normalizeWaDigits(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/\D/g, '')
+  if (!digits) return ''
+  return digits.startsWith('0') ? `62${digits.slice(1)}` : digits
+}
+
+function DosenWaliCard({ body }: { body: AnyObj }) {
+  const waDigits = normalizeWaDigits(body.wa_dosen || body.hp_dosen)
+  const email = typeof body.email_dosen === 'string' ? body.email_dosen.trim() : ''
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <CardTitle>Dosen Wali</CardTitle>
+          <CardDescription>Informasi &amp; kontak dosen pembimbing akademik</CardDescription>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {email && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                navigator.clipboard.writeText(email).then(
+                  () => toast.success('Email dosen wali disalin'),
+                  () => toast.error('Gagal menyalin email')
+                )
+              }}
+            >
+              <CopyIcon data-icon="inline-start" />
+              Salin Email
+            </Button>
+          )}
+          {waDigits && (
+            <Button size="sm" asChild>
+              <a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer">
+                <MessageSquareIcon data-icon="inline-start" />
+                Chat WhatsApp
+              </a>
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Field k="Nama Dosen" v={str(body.dosen)} icon={UserIcon} />
+        <Field k="NPP" v={str(body.npp_dosen)} icon={FileTextIcon} />
+        <Field k="Email Dosen" v={str(body.email_dosen)} icon={MailIcon} />
+        <Field k="No. HP / WA" v={str(body.wa_dosen ?? body.hp_dosen)} icon={PhoneIcon} />
+        {body.telp_dosen ? (
+          <Field k="Telepon" v={String(body.telp_dosen)} icon={PhoneIcon} />
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
+function ProfileAdminCard({ token }: { token: string }) {
+  const [ktm, setKtm] = useState<AnyObj | null>(null)
+  const [eticket, setEticket] = useState<AnyObj | null>(null)
+  const [hereg, setHereg] = useState<AnyObj | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    Promise.allSettled([
+      getJson<{ data?: AnyObj }>('/no-ktm', token),
+      getJson<{ data?: AnyObj }>('/status-eticket', token),
+      getJson<{ data?: AnyObj }>('/heregistrasi', token),
+    ]).then(([a, b, c]) => {
+      if (!alive) return
+      if (a.status === 'fulfilled') setKtm(a.value?.data ?? null)
+      if (b.status === 'fulfilled') setEticket(b.value?.data ?? null)
+      if (c.status === 'fulfilled') setHereg(c.value?.data ?? null)
+    })
+    return () => {
+      alive = false
+    }
+  }, [token])
+
+  if (!ktm && !eticket && !hereg) return null
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Status Administrasi & Dokumen</CardTitle>
+        <CardDescription>KTM, kelengkapan berkas e-ticket, dan heregistrasi</CardDescription>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {ktm && (
+          <Field
+            k="Nomor KTM"
+            v={str(ktm.no_ktm, ktm.is_submitted ? 'Menunggu penerbitan' : 'Belum tersedia')}
+            icon={CreditCardIcon}
+          />
+        )}
+        {hereg && (
+          <Field
+            k="Heregistrasi"
+            v={hereg.is_show ? 'Aktif / Perlu Heregistrasi' : 'Tidak ada tagihan heregistrasi'}
+            icon={CheckCircleIcon}
+          />
+        )}
+        {eticket && (
+          <div className="sm:col-span-2 flex flex-wrap gap-2 pt-1">
+            <StatusBadge ok={Boolean(eticket.is_ktp_exist)}>KTP</StatusBadge>
+            <StatusBadge ok={Boolean(eticket.kk_exist)}>Kartu Keluarga</StatusBadge>
+            <StatusBadge ok={Boolean(eticket.is_ijazah_depan_exist)}>Ijazah Depan</StatusBadge>
+            <StatusBadge ok={Boolean(eticket.is_ijazah_belakang_exist)}>Ijazah Belakang</StatusBadge>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -1174,12 +1318,194 @@ export function JadwalPresensiView({
   )
 }
 
+function PdfDownloadButton({
+  path,
+  filename,
+  label: text,
+  token,
+  variant = 'outline',
+  size = 'sm',
+}: {
+  path: string
+  filename: string
+  label: string
+  token: string
+  variant?: 'default' | 'outline' | 'secondary'
+  size?: 'sm' | 'default'
+}) {
+  const [downloading, setDownloading] = useState(false)
+  const handleDownload = async () => {
+    setDownloading(true)
+    try {
+      await downloadSiadinPdf(path, filename, token)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengunduh PDF')
+    } finally {
+      setDownloading(false)
+    }
+  }
+  return (
+    <Button size={size} variant={variant} disabled={downloading} onClick={handleDownload}>
+      <DownloadIcon className="mr-1.5 size-4" />
+      {downloading ? 'Mengunduh...' : text}
+    </Button>
+  )
+}
+
+/* ---------- Pengumuman ---------- */
+function stripHtml(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+export function PengumumanView({
+  data,
+  token,
+}: {
+  data: unknown
+  token: string
+}) {
+  const { body: dosenBody } = unwrap(data)
+  const dosenRows = asArray(dosenBody)
+  const [akdmkRows, setAkdmkRows] = useState<AnyObj[]>([])
+  const [infoRows, setInfoRows] = useState<AnyObj[]>([])
+  const [loadingExtra, setLoadingExtra] = useState(true)
+
+  useEffect(() => {
+    let alive = true
+    setLoadingExtra(true)
+    Promise.allSettled([
+      getJson<{ data?: AnyObj[] }>('/pengumuman-akademik', token),
+      getJson<{ data?: AnyObj[] }>('/info-akademik', token),
+    ])
+      .then(([a, b]) => {
+        if (!alive) return
+        if (a.status === 'fulfilled') setAkdmkRows(asArray(a.value?.data))
+        if (b.status === 'fulfilled') setInfoRows(asArray(b.value?.data))
+      })
+      .finally(() => alive && setLoadingExtra(false))
+    return () => {
+      alive = false
+    }
+  }, [token])
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <div>
+          <h3 className="text-lg font-semibold">Pengumuman Dosen</h3>
+          <p className="text-sm text-muted-foreground">
+            Informasi & tautan kelas dari dosen pengampu
+          </p>
+        </div>
+        {dosenRows.length === 0 ? (
+          <EmptyState
+            title="Belum ada pengumuman dosen"
+            hint="Pengumuman atau link grup mata kuliah akan tampil di sini."
+            icon={MegaphoneIcon}
+          />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {dosenRows.map((r, i) => {
+              const links = asArray(r.links)
+              return (
+                <Card key={i}>
+                  <CardHeader className="pb-2">
+                    <CardDescription>{str(r.nmmk)}</CardDescription>
+                    <CardTitle className="text-base">{str(r.judul)}</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3 text-sm">
+                    {typeof r.isi === 'string' && r.isi.trim() !== '' && (
+                      <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                        {r.isi}
+                      </p>
+                    )}
+                    {links.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {links.map((lk, idx) =>
+                          typeof lk.link === 'string' && lk.link ? (
+                            <Button key={idx} size="sm" variant="outline" asChild>
+                              <a href={lk.link} target="_blank" rel="noreferrer">
+                                <ExternalLinkIcon className="mr-1.5 size-3.5" />
+                                Buka Tautan
+                              </a>
+                            </Button>
+                          ) : null
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <Separator />
+
+      <div className="flex flex-col gap-3">
+        <div>
+          <h3 className="text-lg font-semibold">Pengumuman Akademik</h3>
+          <p className="text-sm text-muted-foreground">
+            Pengumuman resmi dari fakultas dan program studi
+          </p>
+        </div>
+        {loadingExtra ? (
+          <Skeleton className="h-32 w-full rounded-xl" />
+        ) : akdmkRows.length === 0 && infoRows.length === 0 ? (
+          <EmptyState title="Belum ada pengumuman akademik" icon={MegaphoneIcon} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            {infoRows.map((r, i) => (
+              <Card key={`info-${String(r.id ?? i)}`}>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-base">{str(r.judul)}</CardTitle>
+                    <Badge variant="secondary">Info Penting</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                    {stripHtml(String(r.konten ?? ''))}
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+            {akdmkRows.map((r, i) => (
+              <Card key={`akd-${String(r.id ?? i)}`}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">{str(r.judul)}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                    {stripHtml(String(r.info ?? ''))}
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /* ---------- KRS ---------- */
-export function KrsView({ data }: { data: unknown }) {
+export function KrsView({ data, token }: { data: unknown; token?: string }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
   const rows = asArray(body.krs)
   const totalSks = rows.reduce((acc, r) => acc + Number(r.sks ?? 0), 0)
+  const kodeTa = str(body.kode_ta, '')
 
   return (
     <div className="flex flex-col gap-4">
@@ -1191,6 +1517,14 @@ export function KrsView({ data }: { data: unknown }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {token && kodeTa && (
+            <PdfDownloadButton
+              path={`/kartu-krs?ta=${encodeURIComponent(kodeTa)}`}
+              filename={`kartu-krs-${kodeTa}.pdf`}
+              label="Unduh KRS (PDF)"
+              token={token}
+            />
+          )}
           <StatusBadge ok={Number(body.is_verif)}>
             {Number(body.is_verif) ? 'Terverifikasi' : 'Belum Verifikasi'}
           </StatusBadge>
@@ -1231,7 +1565,14 @@ export function KrsView({ data }: { data: unknown }) {
                     <TableRow key={i}>
                       <TableCell>
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-medium">{str(r.nmmk)}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium">{str(r.nmmk)}</span>
+                            {Number(r.open_class) === 1 && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                Open Class
+                              </Badge>
+                            )}
+                          </div>
                           <span className="text-xs text-muted-foreground">{str(r.kdmk)}</span>
                         </div>
                       </TableCell>
@@ -1271,11 +1612,12 @@ export function KrsView({ data }: { data: unknown }) {
 }
 
 /* ---------- KHS ---------- */
-export function KhsView({ data }: { data: unknown }) {
+export function KhsView({ data, token }: { data: unknown; token?: string }) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
 
   const matkul = asArray(body.mata_kuliah)
+  const kodeTa = str(body.kode_ta ?? body.ta, '')
   if (matkul.length > 0) {
     const totalSks = matkul.reduce((acc, m) => acc + Number(m.sks ?? 0), 0)
     return (
@@ -1285,9 +1627,19 @@ export function KhsView({ data }: { data: unknown }) {
             <h3 className="text-lg font-semibold">Kartu Hasil Studi (KHS)</h3>
             <p className="text-sm text-muted-foreground">Tahun Ajaran {str(body.ta)}</p>
           </div>
-          <StatusBadge ok={Number(body.is_bayar)}>
-            {Number(body.is_bayar) ? 'Pembayaran Lunas' : 'Belum Lunas'}
-          </StatusBadge>
+          <div className="flex flex-wrap items-center gap-2">
+            {token && kodeTa && /^\d+$/.test(kodeTa) && (
+              <PdfDownloadButton
+                path={`/kartu-khs?ta=${encodeURIComponent(kodeTa)}`}
+                filename={`kartu-khs-${kodeTa}.pdf`}
+                label="Unduh KHS (PDF)"
+                token={token}
+              />
+            )}
+            <StatusBadge ok={Number(body.is_bayar)}>
+              {Number(body.is_bayar) ? 'Pembayaran Lunas' : 'Belum Lunas'}
+            </StatusBadge>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -1334,10 +1686,27 @@ export function KhsView({ data }: { data: unknown }) {
                   <TableRow key={i}>
                     <TableCell>
                       <div className="flex flex-col gap-0.5">
-                        <span className="font-medium">{str(m.nmmk)}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">{str(m.nmmk)}</span>
+                          {m.sts ? (
+                            <Badge variant="outline" className="text-[10px]">
+                              {String(m.sts)}
+                            </Badge>
+                          ) : null}
+                        </div>
                         <span className="text-xs text-muted-foreground">
                           {str(m.kdmk)} · {str(m.klpk)}
                         </span>
+                        {Boolean(m.ket_uts || m.ket_uas) && (
+                          <span className="text-[11px] text-muted-foreground">
+                            {[
+                              m.ket_uts ? `UTS: ${String(m.ket_uts)}` : '',
+                              m.ket_uas ? `UAS: ${String(m.ket_uas)}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
@@ -1396,7 +1765,51 @@ export function KhsView({ data }: { data: unknown }) {
 }
 
 /* ---------- Jadwal UTS / UAS ---------- */
-export function JadwalUjianView({ data, kind }: { data: unknown; kind: 'uts' | 'uas' }) {
+function KuisionerStatusBanner({ kind, token }: { kind: 'uts' | 'uas'; token: string }) {
+  const [info, setInfo] = useState<AnyObj | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    getJson<{ data?: AnyObj }>(`/kuisioner-${kind}`, token)
+      .then((res) => alive && setInfo(res?.data ?? null))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [kind, token])
+
+  if (!info || Number(info.is_show_kuisioner ?? 0) === 0) return null
+
+  const allFilled = Number(info.all_filled ?? 0) === 1
+  const filled = Number(info.filled ?? 0)
+  const total = Number(info.total ?? 0)
+
+  return (
+    <Card>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-sm font-medium">Kuisioner {kind.toUpperCase()}</span>
+          <span className="text-xs text-muted-foreground">
+            Terisi {filled} dari {total} mata kuliah
+          </span>
+        </div>
+        <StatusBadge ok={allFilled}>
+          {allFilled ? 'Semua Kuisioner Terisi' : 'Belum Lengkap'}
+        </StatusBadge>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function JadwalUjianView({
+  data,
+  kind,
+  token,
+}: {
+  data: unknown
+  kind: 'uts' | 'uas'
+  token?: string
+}) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
   const key = kind === 'uts' ? 'jadwal_uts' : 'jadwal_uas'
@@ -1414,8 +1827,20 @@ export function JadwalUjianView({ data, kind }: { data: unknown; kind: 'uts' | '
         <div className="flex flex-wrap gap-2">
           <StatusBadge ok={Number(body.is_krs_verified)}>KRS Terverifikasi</StatusBadge>
           <StatusBadge ok={Number(body[periode])}>Periode Ujian</StatusBadge>
+          {'is_bayar' in body && (
+            <StatusBadge ok={Number(body.is_bayar)}>
+              {Number(body.is_bayar) ? 'Pembayaran Lunas' : 'Belum Lunas'}
+            </StatusBadge>
+          )}
+          {'quiz_terisi' in body && (
+            <StatusBadge ok={Number(body.quiz_terisi)}>
+              {Number(body.quiz_terisi) ? 'Kuisioner Terisi' : 'Kuisioner Belum Lengkap'}
+            </StatusBadge>
+          )}
         </div>
       </div>
+
+      {token && <KuisionerStatusBanner kind={kind} token={token} />}
 
       {rows.length === 0 ? (
         <EmptyState
@@ -1454,9 +1879,16 @@ export function JadwalUjianView({ data, kind }: { data: unknown; kind: 'uts' | '
                       <TableCell>
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium">{str(r.nmmk)}</span>
-                          {r.kdmk ? (
-                            <span className="text-xs text-muted-foreground">{String(r.kdmk)}</span>
-                          ) : null}
+                          <span className="text-xs text-muted-foreground">
+                            {[
+                              r.kdmk ? String(r.kdmk) : '',
+                              r.prsn_hadir !== null && r.prsn_hadir !== undefined
+                                ? `Hadir ${Number(r.prsn_hadir).toFixed(0)}%`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </span>
                         </div>
                       </TableCell>
                       <TableCell>{str(r.klpk)}</TableCell>
@@ -1628,19 +2060,36 @@ export function GrafikView({ data }: { data: unknown }) {
 }
 
 /* ---------- Transkrip ---------- */
-export function TranskripView({ data }: { data: unknown }) {
+export function TranskripView({ data, token }: { data: unknown; token?: string }) {
   const { body } = unwrap(data)
   const rows = asArray(body)
-  if (rows.length === 0) {
-    return (
-      <EmptyState
-        title="Transkrip nilai belum tersedia"
-        hint="Transkrip akan muncul setelah nilai semester dipublikasikan."
-        icon={AwardIcon}
-      />
-    )
-  }
-  return <DataView data={rows} />
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-semibold">Transkrip Nilai</h3>
+          <p className="text-sm text-muted-foreground">Daftar nilai kumulatif seluruh semester</p>
+        </div>
+        {token && (
+          <PdfDownloadButton
+            path="/transkrip-pdf"
+            filename="transkrip-nilai.pdf"
+            label="Unduh Transkrip (PDF)"
+            token={token}
+          />
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState
+          title="Transkrip nilai belum tersedia"
+          hint="Transkrip akan muncul setelah nilai semester dipublikasikan."
+          icon={AwardIcon}
+        />
+      ) : (
+        <DataView data={rows} />
+      )}
+    </div>
+  )
 }
 
 /* ---------- Tagihan ---------- */
@@ -1676,7 +2125,9 @@ export function TagihanView({ data }: { data: unknown }) {
         <div>
           <h3 className="text-lg font-semibold">Tagihan Pembayaran</h3>
           <p className="text-sm text-muted-foreground">
-            TA {str(body.tahun_ajaran)} {body.via ? `· via ${String(body.via)}` : ''}
+            TA {str(body.tahun_ajaran)}
+            {body.via ? ` · via ${String(body.via)}` : ''}
+            {body.tanggal ? ` · ${String(body.tanggal)}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1688,6 +2139,11 @@ export function TagihanView({ data }: { data: unknown }) {
             {hideNominal ? <EyeIcon data-icon="inline-start" /> : <EyeOffIcon data-icon="inline-start" />}
             {hideNominal ? 'Tampilkan Nominal' : 'Sembunyikan Nominal'}
           </Button>
+          {'is_uas' in body && body.is_uas !== null && body.is_uas !== undefined && (
+            <StatusBadge ok={Number(body.is_uas)}>
+              {Number(body.is_uas) ? 'Syarat UAS Terpenuhi' : 'Belum Memenuhi Syarat UAS'}
+            </StatusBadge>
+          )}
           <StatusBadge ok={isLunas}>
             {str(body.status ?? body.status_pembayaran, isLunas ? 'Lunas' : 'Belum Lunas')}
           </StatusBadge>
@@ -2022,26 +2478,114 @@ export function SkripsiView({ data }: { data: unknown }) {
 }
 
 /* ---------- Permohonan surat ---------- */
-export function PermohonanSuratView({ data }: { data: unknown }) {
+export function PermohonanSuratView({ data, token }: { data: unknown; token?: string }) {
   const { body } = unwrap(data)
-  if (!isObj(body)) return <DataView data={data} />
-  const rows = asArray((body as AnyObj).data)
+  const baseObj = isObj(body) ? body : {}
+  const rows = asArray(baseObj.data)
+  const [historyRows, setHistoryRows] = useState<AnyObj[]>([])
+  const [loadingHist, setLoadingHist] = useState(Boolean(token))
+
+  useEffect(() => {
+    if (!token) return
+    let alive = true
+    setLoadingHist(true)
+    Promise.allSettled([
+      getJson<{ data?: AnyObj[] }>('/permohonan-aktif', token),
+      getJson<{ data?: AnyObj[] }>('/permohonan-cuti', token),
+      getJson<{ data?: AnyObj[] }>('/permohonan-tunjangan', token),
+    ])
+      .then((results) => {
+        if (!alive) return
+        const merged: AnyObj[] = []
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            merged.push(...asArray(r.value?.data))
+          }
+        }
+        setHistoryRows(merged)
+      })
+      .finally(() => alive && setLoadingHist(false))
+    return () => {
+      alive = false
+    }
+  }, [token])
+
+  const allSurat = historyRows.length > 0 ? historyRows : rows
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-lg font-semibold">Permohonan Surat</h3>
-          <p className="text-sm text-muted-foreground">Riwayat pengajuan surat keterangan</p>
+          <p className="text-sm text-muted-foreground">
+            Riwayat pengajuan surat keterangan aktif, cuti, dan tunjangan
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <StatusBadge ok={Boolean((body as AnyObj).valid_cuti)}>Pengajuan Cuti</StatusBadge>
-          <StatusBadge ok={Boolean((body as AnyObj).periode_cuti)}>Periode Pengajuan</StatusBadge>
-        </div>
+        {isObj(body) && (
+          <div className="flex flex-wrap gap-2">
+            <StatusBadge ok={Boolean(baseObj.valid_cuti)}>Pengajuan Cuti</StatusBadge>
+            <StatusBadge ok={Boolean(baseObj.periode_cuti)}>Periode Pengajuan</StatusBadge>
+          </div>
+        )}
       </div>
-      {rows.length === 0 ? (
+
+      {loadingHist ? (
+        <Skeleton className="h-32 w-full rounded-xl" />
+      ) : allSurat.length === 0 ? (
         <EmptyState title="Belum ada riwayat permohonan surat" icon={FileTextIcon} />
       ) : (
-        <DataView data={rows} />
+        <Card>
+          <CardContent className="pt-6">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Jenis</TableHead>
+                  <TableHead>No. Surat</TableHead>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {allSurat.map((s, idx) => {
+                  const id = str(s.id, '')
+                  const letterType = str(s.jenis_surat, 'aktif')
+                  const validated = Number(s.status_validasi ?? 0) === 1
+                  return (
+                    <TableRow key={id || idx}>
+                      <TableCell className="font-medium capitalize">
+                        {str(s.jenis_surat, 'Surat')}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {str(s.no_surat)}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {str(s.tgl_surat)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge ok={validated}>
+                          {str(s.status, validated ? 'Tervalidasi' : 'Menunggu')}
+                        </StatusBadge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {token && id && validated ? (
+                          <PdfDownloadButton
+                            path={`/surat-pdf?id=${encodeURIComponent(id)}&letter_type=${encodeURIComponent(letterType)}`}
+                            filename={`surat-${letterType}-${id}.pdf`}
+                            label="Unduh PDF"
+                            token={token}
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
     </div>
   )

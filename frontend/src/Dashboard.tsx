@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertCircle, RefreshCw } from 'lucide-react'
+import {
+  AlertCircle,
+  CalendarCheck,
+  Laptop,
+  LayoutDashboard,
+  Megaphone,
+  RefreshCw,
+  UserCircle,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import { DataView } from '@/components/DataView'
+import { ApiDocsView } from '@/components/api-docs-view'
+import { AppFooter } from '@/components/app-footer'
 import { AppSidebar, type MiniProfileData } from '@/components/app-sidebar'
 import { findNavItem } from '@/components/nav-config'
 import { KulinoView } from '@/components/kulino-view'
@@ -21,6 +31,7 @@ import {
   KhsView,
   KrsView,
   MateriAjarView,
+  PengumumanView,
   PermohonanSuratView,
   ProfileView,
   SkripsiView,
@@ -31,6 +42,7 @@ import {
 type Props = {
   token: string
   onLogout: () => void
+  initialTab?: string
 }
 
 type MiniProfile = {
@@ -45,20 +57,21 @@ type ViewCtx = {
 
 const VIEWS: Record<string, (d: unknown, ctx: ViewCtx) => ReactNode> = {
   profile: (d, ctx) => <ProfileView data={d} token={ctx.token} onUpdated={ctx.onUpdated} />,
+  'pengumuman-dosen': (d, ctx) => <PengumumanView data={d} token={ctx.token} />,
   grafik: (d) => <GrafikView data={d} />,
-  transkrip: (d) => <TranskripView data={d} />,
+  transkrip: (d, ctx) => <TranskripView data={d} token={ctx.token} />,
   'materi-ajar': (d) => <MateriAjarView data={d} />,
   presensi: (d, ctx) => (
     <JadwalPresensiView presensiData={d} token={ctx.token} refreshKey={ctx.refreshKey} />
   ),
-  krs: (d) => <KrsView data={d} />,
-  khs: (d) => <KhsView data={d} />,
-  'jadwal-uts': (d) => <JadwalUjianView data={d} kind="uts" />,
-  'jadwal-uas': (d) => <JadwalUjianView data={d} kind="uas" />,
+  krs: (d, ctx) => <KrsView data={d} token={ctx.token} />,
+  khs: (d, ctx) => <KhsView data={d} token={ctx.token} />,
+  'jadwal-uts': (d, ctx) => <JadwalUjianView data={d} kind="uts" token={ctx.token} />,
+  'jadwal-uas': (d, ctx) => <JadwalUjianView data={d} kind="uas" token={ctx.token} />,
   tagihan: (d) => <TagihanView data={d} />,
   'info-pembayaran': (d) => <InfoPembayaranView data={d} />,
   skripsi: (d) => <SkripsiView data={d} />,
-  'permohonan-surat': (d) => <PermohonanSuratView data={d} />,
+  'permohonan-surat': (d, ctx) => <PermohonanSuratView data={d} token={ctx.token} />,
 }
 
 function unwrapData(data: unknown): Record<string, unknown> | null {
@@ -147,9 +160,28 @@ function TabContent({
   return view ? <>{view(data, { token, refreshKey, onUpdated: onRetry })}</> : <DataView data={data} />
 }
 
-export function Dashboard({ token, onLogout }: Props) {
-  const [activeTab, setActiveTab] = useState<string>('overview')
+const MOBILE_NAV = [
+  { value: 'overview', label: 'Beranda', icon: LayoutDashboard },
+  { value: 'presensi', label: 'Presensi', icon: CalendarCheck },
+  { value: 'kulino', label: 'Kulino', icon: Laptop },
+  { value: 'pengumuman-dosen', label: 'Info', icon: Megaphone },
+  { value: 'profile', label: 'Profil', icon: UserCircle },
+] as const
+
+export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
+  const [activeTab, setActiveTab] = useState<string>(initialTab)
+  const [prevTab, setPrevTab] = useState<string>('overview')
   const [refreshKey, setRefreshKey] = useState(0)
+
+  const navigateTab = useCallback(
+    (next: string) => {
+      if (next === 'api-docs' && activeTab !== 'api-docs') {
+        setPrevTab(activeTab)
+      }
+      setActiveTab(next)
+    },
+    [activeTab]
+  )
   const [mini, setMini] = useState<MiniProfileData>()
   const [tagihan, setTagihan] = useState<unknown>()
   const [sisa, setSisa] = useState<unknown>()
@@ -203,20 +235,30 @@ export function Dashboard({ token, onLogout }: Props) {
   const groupTitle = activeTab === 'profile' ? 'Akademik' : (activeNav?.group ?? 'Utama')
   const pageTitle = activeTab === 'profile' ? 'Profil Mahasiswa' : (activeNav?.item.label ?? 'Dashboard')
 
+  if (activeTab === 'api-docs') {
+    return (
+      <>
+        <ApiDocsView token={token} onBack={() => setActiveTab(prevTab)} />
+        <Toaster />
+      </>
+    )
+  }
+
   return (
     <SidebarProvider>
       <AppSidebar
         mini={mini}
         activeTab={activeTab}
-        onSelect={setActiveTab}
+        onSelect={navigateTab}
         onLogout={onLogout}
       />
       <SidebarInset>
         <SiteHeader
           groupTitle={groupTitle}
           pageTitle={pageTitle}
-          onNavigateHome={() => setActiveTab('overview')}
+          onNavigateHome={() => navigateTab('overview')}
           onRefresh={handleRefresh}
+          onSelectTab={navigateTab}
         />
         <main className="@container/main flex flex-1 flex-col gap-6 p-4 lg:p-6">
           {activeTab === 'overview' ? (
@@ -226,7 +268,7 @@ export function Dashboard({ token, onLogout }: Props) {
               mini={mini}
               summary={summary}
               summaryLoading={summaryLoading}
-              onNavigate={setActiveTab}
+              onNavigate={navigateTab}
             />
           ) : activeTab === 'kulino' ? (
             <KulinoView defaultUsername={mini?.nim} refreshKey={refreshKey} />
@@ -239,7 +281,32 @@ export function Dashboard({ token, onLogout }: Props) {
             />
           )}
         </main>
+        <div className="pb-16 md:pb-0">
+          <AppFooter onOpenDocs={() => navigateTab('api-docs')} />
+        </div>
       </SidebarInset>
+      <nav
+        aria-label="Navigasi cepat mobile"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-background/95 backdrop-blur md:hidden"
+      >
+        {MOBILE_NAV.map((item) => {
+          const Icon = item.icon
+          const active = activeTab === item.value
+          return (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => navigateTab(item.value)}
+              className={`flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
+                active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Icon className="size-4" />
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </nav>
       <Toaster />
     </SidebarProvider>
   )
