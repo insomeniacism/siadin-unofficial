@@ -135,7 +135,7 @@ export function WeeklySchedule({
 }: {
   krsItems: Record<string, unknown>[]
   onSelectCourse?: () => void
-  onOpenKulino?: () => void
+  onOpenKulino?: (courseCode?: string) => void
 }) {
   const [activeSlot, setActiveSlot] = useState<ScheduleSlot | null>(null)
   const today = getTodayName()
@@ -430,7 +430,7 @@ export function WeeklySchedule({
                 </Button>
               )}
               {onOpenKulino && (
-                <Button size="sm" onClick={onOpenKulino}>
+                <Button size="sm" onClick={() => onOpenKulino(activeSlot.code)}>
                   <Laptop data-icon="inline-start" />
                   Buka Kulino
                 </Button>

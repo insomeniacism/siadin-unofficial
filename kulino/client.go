@@ -419,20 +419,31 @@ func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byt
 
 func (c *Client) SaveAssignmentSubmission(ctx context.Context, assignID, itemID int, submit bool) error {
 	params := map[string]string{
-		"assignmentid":                      strconv.Itoa(assignID),
-		"plugindata[files_filemanager]":     strconv.Itoa(itemID),
+		"assignmentid":                  strconv.Itoa(assignID),
+		"plugindata[files_filemanager]": strconv.Itoa(itemID),
 	}
 	if _, err := c.Call(ctx, "mod_assign_save_submission", params); err != nil {
 		return err
 	}
 	if submit {
 		submitParams := map[string]string{
-			"assignmentid":               strconv.Itoa(assignID),
-			"acceptsubmissionstatement":  "1",
+			"assignmentid":              strconv.Itoa(assignID),
+			"acceptsubmissionstatement": "1",
 		}
 		if _, err := c.Call(ctx, "mod_assign_submit_for_grading", submitParams); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (c *Client) SaveOnlineTextSubmission(ctx context.Context, assignID int, htmlText string) error {
+	params := map[string]string{
+		"assignmentid":                         strconv.Itoa(assignID),
+		"plugindata[onlinetext_editor][text]":  htmlText,
+		"plugindata[onlinetext_editor][format]": "1",
+		"plugindata[onlinetext_editor][itemid]": "0",
+	}
+	_, err := c.Call(ctx, "mod_assign_save_submission", params)
+	return err
 }

@@ -26,7 +26,7 @@ Klien web open source terpadu untuk **SiAdin Mahasiswa** dan **LMS Kulino** Univ
 | **Backend Proxy** | Go (`net/http`), kompatibel dengan local server ([cmd/local/main.go](cmd/local/main.go)) & Vercel Serverless ([api/index.go](api/index.go)) |
 | **Client Integrations** | [siadin/client.go](siadin/client.go) (`api.dinus.ac.id`) & [kulino/client.go](kulino/client.go) (`kulino.dinus.ac.id` / SANTUN OAuth2) |
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, shadcn/ui, Recharts, Lucide Icons |
-| **API Docs** | OpenAPI 3.1 ([api/openapi.json](api/openapi.json)) + Scalar API Reference (`/api/docs`) |
+| **API Docs** | OpenAPI 3.1 ([docs/openapi.json](docs/openapi.json)) + Scalar API Reference (`/api/docs`) |
 
 ### Kenapa Menggunakan Go & Bagaimana Alur Hubungannya?
 

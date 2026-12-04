@@ -39,6 +39,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getJson, kulinoGet } from '@/api'
 import { photoUrl } from '@/lib/format'
+import { belongsToOtherClass, cleanCourseTitle } from '@/lib/kulino-utils'
 import { type MiniProfileData } from './app-sidebar'
 import { SectionCards, type DashboardSummary } from './section-cards'
 import { WeeklySchedule } from './weekly-schedule'
@@ -50,6 +51,7 @@ type OverviewViewProps = {
   summary: DashboardSummary
   summaryLoading: boolean
   onNavigate: (tab: string) => void
+  onOpenKulinoCourse?: (courseCode?: string) => void
 }
 
 type ChartPoint = {
@@ -143,6 +145,7 @@ export function OverviewView({
   summary,
   summaryLoading,
   onNavigate,
+  onOpenKulinoCourse,
 }: OverviewViewProps) {
   const [grafikRaw, setGrafikRaw] = useState<unknown>(null)
   const [krsRaw, setKrsRaw] = useState<unknown>(null)
@@ -283,17 +286,28 @@ export function OverviewView({
                 <span className="text-muted-foreground">•</span>
                 <span className="text-muted-foreground">{todayLabel}</span>
               </div>
-              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{studentName}</h2>
-              {mini?.nim && (
-                <Badge variant="secondary" className="w-fit font-mono">
-                  {mini.nim}
-                </Badge>
+              {mini ? (
+                <>
+                  <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{studentName}</h2>
+                  {mini.nim && (
+                    <Badge variant="secondary" className="w-fit font-mono">
+                      {mini.nim}
+                    </Badge>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-col gap-1.5 pt-0.5">
+                  <Skeleton className="h-7 w-48" />
+                  <Skeleton className="h-5 w-28 rounded-full" />
+                </div>
               )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {!summaryLoading && (
+            {summaryLoading ? (
+              <Skeleton className="h-10 w-44 rounded-lg" />
+            ) : (
               <div className="flex h-10 items-center gap-2 rounded-lg border bg-background/80 px-3.5 text-xs backdrop-blur-sm">
                 <Clock className="size-3.5 shrink-0 text-primary" />
                 <span className="text-muted-foreground">Masa Studi:</span>
@@ -344,7 +358,16 @@ export function OverviewView({
         {loadingWidgets ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-28 w-full rounded-xl" />
+              <Card key={i}>
+                <CardHeader className="flex flex-row items-center justify-between pb-2">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="size-4 rounded-sm" />
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <Skeleton className="h-7 w-16" />
+                  <Skeleton className="h-3 w-36" />
+                </CardContent>
+              </Card>
             ))}
           </div>
         ) : (
@@ -406,12 +429,22 @@ export function OverviewView({
           <CardContent>
             <TabsContent value="weekly" className="mt-0">
               {loadingWidgets ? (
-                <Skeleton className="h-56 w-full rounded-xl" />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
+                      <Skeleton className="h-4 w-16" />
+                      <Skeleton className="h-14 w-full rounded-lg" />
+                      <Skeleton className="h-14 w-full rounded-lg" />
+                    </div>
+                  ))}
+                </div>
               ) : (
                 <WeeklySchedule
                   krsItems={krsItems}
                   onSelectCourse={() => onNavigate('presensi')}
-                  onOpenKulino={() => onNavigate('kulino')}
+                  onOpenKulino={(code) =>
+                    onOpenKulinoCourse ? onOpenKulinoCourse(code) : onNavigate('kulino')
+                  }
                 />
               )}
             </TabsContent>
@@ -487,7 +520,26 @@ export function OverviewView({
         </Card>
 
         <div className="flex flex-col gap-4 lg:col-span-3">
-          {pengumumanDosen.length > 0 && (
+          {loadingWidgets && (
+            <Card>
+              <CardHeader className="pb-2">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-3.5 w-48" />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {[1, 2].map((i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
+                    <div className="flex flex-col gap-1.5">
+                      <Skeleton className="h-3.5 w-36" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                    <Skeleton className="h-7 w-14 rounded-md" />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+          {!loadingWidgets && pengumumanDosen.length > 0 && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
                 <div className="flex flex-col gap-0.5">
@@ -558,18 +610,34 @@ export function OverviewView({
                 </Button>
               </CardHeader>
               <CardContent className="flex flex-col gap-2">
-                {kulinoEvents.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Tidak ada deadline tugas terdekat.</p>
-                ) : (
-                  kulinoEvents.slice(0, 3).map((ev) => {
+                {(() => {
+                  const myGroups = krsItems
+                    .map((r) => String(r.klpk ?? '').trim())
+                    .filter(Boolean)
+                  const filteredEvs =
+                    myGroups.length > 0
+                      ? kulinoEvents.filter((ev) => !belongsToOtherClass(ev.name, myGroups))
+                      : kulinoEvents
+                  if (filteredEvs.length === 0) {
+                    return (
+                      <p className="text-xs text-muted-foreground">
+                        Tidak ada deadline tugas terdekat.
+                      </p>
+                    )
+                  }
+                  return filteredEvs.slice(0, 3).map((ev) => {
                     const courseName = ev.course?.fullname
-                      ? ev.course.fullname.replace(/^\[[^\]]+\]\s*/, '')
+                      ? cleanCourseTitle(ev.course.fullname).title
                       : ev.course?.shortname || 'Mata Kuliah Kulino'
                     return (
                       <button
                         key={ev.id}
                         type="button"
-                        onClick={() => onNavigate('kulino')}
+                        onClick={() =>
+                          onOpenKulinoCourse
+                            ? onOpenKulinoCourse(ev.course?.shortname)
+                            : onNavigate('kulino')
+                        }
                         className="flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors hover:bg-muted/40"
                       >
                         <ClipboardList className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -590,7 +658,7 @@ export function OverviewView({
                       </button>
                     )
                   })
-                )}
+                })()}
               </CardContent>
             </Card>
           )}
