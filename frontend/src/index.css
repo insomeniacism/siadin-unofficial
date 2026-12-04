@@ -150,3 +150,156 @@
 ::view-transition-new(root) {
   z-index: 9999;
 }
+
+.rich-html {
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.rich-html > *:first-child {
+  margin-top: 0;
+}
+
+.rich-html > *:last-child {
+  margin-bottom: 0;
+}
+
+.rich-html p,
+.rich-html div {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+
+.rich-html h1,
+.rich-html h2,
+.rich-html h3,
+.rich-html h4,
+.rich-html h5,
+.rich-html h6 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--foreground);
+  margin-top: 1em;
+  margin-bottom: 0.4em;
+}
+
+.rich-html h1 { font-size: 1.25rem; }
+.rich-html h2 { font-size: 1.125rem; }
+.rich-html h3 { font-size: 1rem; }
+.rich-html h4,
+.rich-html h5,
+.rich-html h6 { font-size: 0.9375rem; }
+
+.rich-html a {
+  color: var(--primary);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  word-break: break-word;
+}
+
+.rich-html a:hover {
+  opacity: 0.85;
+}
+
+.rich-html ul,
+.rich-html ol {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+  padding-left: 1.35rem;
+}
+
+.rich-html ul {
+  list-style-type: disc;
+}
+
+.rich-html ol {
+  list-style-type: decimal;
+}
+
+.rich-html li {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.rich-html li > p {
+  margin-top: 0.2em;
+  margin-bottom: 0.2em;
+}
+
+.rich-html blockquote {
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  padding: 0.45em 0.85em;
+  border-left: 3px solid var(--primary);
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+  border-radius: 0 calc(var(--radius) - 4px) calc(var(--radius) - 4px) 0;
+  color: var(--muted-foreground);
+}
+
+.rich-html pre {
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  padding: 0.75rem 0.9rem;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  overflow-x: auto;
+}
+
+.rich-html code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  padding: 0.12em 0.35em;
+  border-radius: 0.25rem;
+  background: var(--muted);
+}
+
+.rich-html pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.rich-html hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.rich-html table {
+  width: 100%;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  display: block;
+  overflow-x: auto;
+}
+
+.rich-html th,
+.rich-html td {
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.rich-html th {
+  background: var(--muted);
+  font-weight: 600;
+}
+
+.rich-html img {
+  max-width: 100%;
+  height: auto;
+  border-radius: calc(var(--radius) - 2px);
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}

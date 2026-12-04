@@ -41,7 +41,9 @@ export type CourseTopicNode = {
   id: number
   name: string
   summaryText: string
+  summaryHtml: string
   notes: string[]
+  notesHtml: string[]
   modules: KulinoModule[]
   subsections: CourseSubsection[]
 }
@@ -189,9 +191,10 @@ function filterModuleList(
   myGroups: string[],
   showAll: boolean,
   onHidden: () => void
-): { visibleMods: KulinoModule[]; notes: string[] } {
+): { visibleMods: KulinoModule[]; notes: string[]; notesHtml: string[] } {
   const visibleMods: KulinoModule[] = []
   const notes: string[] = []
+  const notesHtml: string[] = []
   const seenForumNames = new Set<string>()
 
   for (const mod of mods) {
@@ -200,9 +203,11 @@ function filterModuleList(
         onHidden()
         continue
       }
-      const txt = stripHtmlCompact(mod.description || mod.name)
+      const rawHtml = mod.description || mod.name || ''
+      const txt = stripHtmlCompact(rawHtml)
       if (txt && txt !== '-') {
         notes.push(txt)
+        notesHtml.push(rawHtml)
       }
       continue
     }
@@ -225,7 +230,7 @@ function filterModuleList(
     visibleMods.push(mod)
   }
 
-  return { visibleMods, notes }
+  return { visibleMods, notes, notesHtml }
 }
 
 export function buildCourseTree(
@@ -296,11 +301,12 @@ export function buildCourseTree(
       }
     }
 
-    const { visibleMods, notes } = filterModuleList(regularMods, myGroups, showAll, () => {
+    const { visibleMods, notes, notesHtml } = filterModuleList(regularMods, myGroups, showAll, () => {
       hiddenCount++
     })
 
     const summaryText = stripHtmlCompact(sec.summary)
+    const summaryHtml = sec.summary?.trim() ?? ''
     if (visibleMods.length === 0 && subsections.length === 0 && notes.length === 0 && !summaryText) {
       continue
     }
@@ -309,7 +315,9 @@ export function buildCourseTree(
       id: sec.id,
       name: sec.name || 'Topik',
       summaryText,
+      summaryHtml,
       notes,
+      notesHtml,
       modules: visibleMods,
       subsections,
     })
