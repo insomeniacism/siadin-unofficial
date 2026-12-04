@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { courseColorIndex } from '@/lib/course-colors'
 import { exportKrsToIcs } from '@/lib/ics-export'
 import { cn } from '@/lib/utils'
 
@@ -142,6 +143,9 @@ export function WeeklySchedule({
 }) {
   const [activeSlot, setActiveSlot] = useState<ScheduleSlot | null>(null)
   const today = getTodayName()
+  const [mobileDay, setMobileDay] = useState<string>(() =>
+    DAYS.includes(today as (typeof DAYS)[number]) ? today : 'SENIN'
+  )
   const weekDates = useMemo(() => getWeekDates(), [])
   const monthLabel = useMemo(
     () =>
@@ -188,7 +192,7 @@ export function WeeklySchedule({
           klpk,
           sks,
           tp,
-          colorIdx: idx % CARD_PALETTES.length,
+          colorIdx: courseColorIndex(code || name, CARD_PALETTES.length),
         })
       }
     })
@@ -251,7 +255,124 @@ export function WeeklySchedule({
         </div>
       </div>
 
-      <div className="relative overflow-x-auto rounded-xl border bg-background">
+      {/* Mobile Day Selector + Vertical Course Cards */}
+      <div className="flex flex-col gap-3 md:hidden">
+        <div className="grid grid-cols-6 gap-1 rounded-xl border bg-muted/30 p-1">
+          {DAYS.map((day) => {
+            const count = slotsByDay.get(day)?.length ?? 0
+            const selected = mobileDay === day
+            const isToday = day === today
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => setMobileDay(day)}
+                className={cn(
+                  'flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-center transition-colors',
+                  selected
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <span className="text-[11px] font-semibold">{DAY_SHORT[day]}</span>
+                <span className="text-[10px] tabular-nums opacity-80">{weekDates[day]}</span>
+                <div className="mt-0.5 flex items-center gap-1">
+                  {isToday && <span className="size-1.5 rounded-full bg-primary" />}
+                  {count > 0 && (
+                    <span className="rounded bg-primary/10 px-1 text-[9px] font-medium text-primary">
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        {(slotsByDay.get(mobileDay) ?? []).length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed py-8 text-center">
+            <p className="text-sm font-medium">Tidak ada jadwal kuliah</p>
+            <p className="text-xs text-muted-foreground">
+              Hari {DAY_FULL[mobileDay] ?? mobileDay} bebas jadwal kelas.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {(slotsByDay.get(mobileDay) ?? []).map((slot) => {
+              const palette = CARD_PALETTES[slot.colorIdx]
+              const Icon = SUBJECT_ICONS[slot.colorIdx % SUBJECT_ICONS.length]
+              return (
+                <div
+                  key={slot.id}
+                  className={cn('flex flex-col gap-2.5 rounded-xl border p-3.5', palette.box)}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5">
+                      <span
+                        className={cn(
+                          'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg shadow-xs',
+                          palette.icon
+                        )}
+                      >
+                        <Icon className="size-4" />
+                      </span>
+                      <div className="flex flex-col gap-0.5">
+                        <p className="text-sm font-semibold leading-snug">{slot.name}</p>
+                        <p className={cn('text-xs', palette.sub)}>
+                          {[slot.code, slot.klpk, slot.sks ? `${slot.sks} SKS` : '']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="shrink-0 bg-background/70 text-[10px]">
+                      {slot.tp}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="flex items-center gap-1 font-medium tabular-nums">
+                        <Clock className="size-3.5" />
+                        {slot.time}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <MapPin className="size-3.5" />
+                        {slot.room}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {onOpenKulino && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() => onOpenKulino(slot.code)}
+                        >
+                          <Laptop className="mr-1 size-3" />
+                          Kulino
+                        </Button>
+                      )}
+                      {onSelectCourse && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 bg-background/80 px-2.5 text-xs"
+                          onClick={onSelectCourse}
+                        >
+                          Presensi
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="relative hidden overflow-x-auto rounded-xl border bg-background md:block">
         <div className="min-w-[820px]">
           {/* Syncly-style Day Header Row */}
           <div className="grid grid-cols-[68px_repeat(6,minmax(0,1fr))] border-b bg-muted/20">

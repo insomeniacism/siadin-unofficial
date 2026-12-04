@@ -37,14 +37,6 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Akademik',
-    items: [
-      { value: 'grafik', label: 'Grafik IP', icon: TrendingUp },
-      { value: 'transkrip', label: 'Transkrip', icon: Award },
-      { value: 'materi-ajar', label: 'Materi Ajar', icon: FolderOpen },
-    ],
-  },
-  {
     title: 'Perkuliahan',
     items: [
       { value: 'presensi', label: 'Jadwal & Presensi', icon: CalendarCheck },
@@ -53,6 +45,14 @@ export const NAV_GROUPS: NavGroup[] = [
       { value: 'jadwal-uts', label: 'Jadwal UTS', icon: CalendarDays },
       { value: 'jadwal-uas', label: 'Jadwal UAS', icon: CalendarDays },
       { value: 'kulino', label: 'Kulino (LMS)', icon: Laptop },
+    ],
+  },
+  {
+    title: 'Akademik',
+    items: [
+      { value: 'grafik', label: 'Grafik IP', icon: TrendingUp },
+      { value: 'transkrip', label: 'Transkrip', icon: Award },
+      { value: 'materi-ajar', label: 'Materi Ajar', icon: FolderOpen },
     ],
   },
   {

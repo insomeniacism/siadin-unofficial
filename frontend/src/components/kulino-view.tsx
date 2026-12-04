@@ -42,6 +42,13 @@ import {
 } from '@/components/ui/card'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { RichHtml } from '@/components/rich-html'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -63,6 +70,7 @@ import {
   kulinoPost,
   kulinoSubmitAssign,
 } from '@/api'
+import { KULINO_ACCENTS, courseColorIndex } from '@/lib/course-colors'
 import {
   belongsToOtherClass,
   buildCourseTree,
@@ -190,15 +198,6 @@ function formatBytes(bytes?: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
-
-const COURSE_ACCENTS = [
-  'bg-blue-600 dark:bg-blue-500',
-  'bg-indigo-600 dark:bg-indigo-500',
-  'bg-emerald-600 dark:bg-emerald-500',
-  'bg-amber-500 dark:bg-amber-400',
-  'bg-violet-600 dark:bg-violet-500',
-  'bg-cyan-600 dark:bg-cyan-500',
-] as const
 
 function htmlToPlainText(raw?: string): string {
   if (!raw) return ''
@@ -876,6 +875,26 @@ export function KulinoView({
             </Button>
 
             <div className="flex flex-wrap items-center gap-2">
+              {navigableMods.length > 1 && (
+                <Select
+                  value={String(activeModule.id)}
+                  onValueChange={(val) => {
+                    const target = navigableMods.find((m) => String(m.id) === val)
+                    if (target) openModuleInApp(target)
+                  }}
+                >
+                  <SelectTrigger size="sm" className="w-[180px] sm:w-[230px]">
+                    <SelectValue placeholder="Pindah cepat ke modul..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {navigableMods.map((m) => (
+                      <SelectItem key={m.id} value={String(m.id)}>
+                        {moduleMeta(m.modname).label}: {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <div className="flex items-center gap-1">
                 <Button
                   variant="outline"
@@ -2019,9 +2038,15 @@ export function KulinoView({
                 {filteredCourses.map((c) => {
                   const pct =
                     typeof c.progress === 'number' ? Math.round(c.progress) : null
-                  const accent = COURSE_ACCENTS[Math.abs(c.id) % COURSE_ACCENTS.length]
                   const cleaned = cleanCourseTitle(c.fullname)
                   const krsInfo = matchSiadinKrs(c, siadinKrs)
+                  const accent =
+                    KULINO_ACCENTS[
+                      courseColorIndex(
+                        krsInfo?.kdmk || cleaned.code || cleaned.title,
+                        KULINO_ACCENTS.length
+                      )
+                    ]
 
                   return (
                     <Card

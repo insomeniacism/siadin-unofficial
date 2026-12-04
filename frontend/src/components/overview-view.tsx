@@ -379,175 +379,98 @@ export function OverviewView({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Card>
+            <Card
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('krs')}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onNavigate('krs')}
+              className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/30"
+            >
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardDescription>Mata Kuliah Terdaftar</CardDescription>
                 <BookOpen className="size-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-bold tabular-nums">{academicStats.totalMatkul}</p>
-                <p className="text-xs text-muted-foreground">Terdaftar di KRS aktif</p>
+                <p className="mt-0.5 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>Terdaftar di KRS aktif</span>
+                  <ArrowRight className="size-3.5 text-primary/70" />
+                </p>
               </CardContent>
             </Card>
-            <Card>
+            <Card
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('krs')}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onNavigate('krs')}
+              className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/30"
+            >
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardDescription>Total SKS</CardDescription>
                 <Layers className="size-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-bold tabular-nums">{academicStats.totalSks} SKS</p>
-                <p className="text-xs text-muted-foreground">Beban kredit semester ini</p>
+                <p className="mt-0.5 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>Beban kredit semester ini</span>
+                  <ArrowRight className="size-3.5 text-primary/70" />
+                </p>
               </CardContent>
             </Card>
-            <Card>
+            <Card
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('khs')}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onNavigate('khs')}
+              className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/30"
+            >
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardDescription>IPS Semester</CardDescription>
                 <Sparkles className="size-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-bold tabular-nums">{academicStats.ips}</p>
-                <p className="text-xs text-muted-foreground">Indeks prestasi semester berjalan</p>
+                <p className="mt-0.5 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>Lihat detail KHS</span>
+                  <ArrowRight className="size-3.5 text-primary/70" />
+                </p>
               </CardContent>
             </Card>
           </div>
         )}
       </div>
 
-      <Card>
-        <Tabs defaultValue="weekly">
-          <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div className="flex flex-col gap-1">
-              <CardTitle>Jadwal &amp; Kalender</CardTitle>
-              <CardDescription>
-                Jadwal kuliah mingguan dari KRS aktif dan kalender akademik UDINUS
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <TabsList>
-                <TabsTrigger value="weekly">Jadwal Mingguan</TabsTrigger>
-                <TabsTrigger value="calendar">Kalender Akademik</TabsTrigger>
-              </TabsList>
-              <Button variant="outline" size="sm" onClick={() => onNavigate('presensi')}>
-                Presensi
-                <ArrowRight data-icon="inline-end" />
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <TabsContent value="weekly" className="mt-0">
-              {loadingWidgets ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
-                      <Skeleton className="h-4 w-16" />
-                      <Skeleton className="h-14 w-full rounded-lg" />
-                      <Skeleton className="h-14 w-full rounded-lg" />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <WeeklySchedule
-                  krsItems={krsItems}
-                  onSelectCourse={() => onNavigate('presensi')}
-                  onOpenKulino={(code) =>
-                    onOpenKulinoCourse ? onOpenKulinoCourse(code) : onNavigate('kulino')
-                  }
-                />
-              )}
-            </TabsContent>
-            <TabsContent value="calendar" className="mt-0">
-              <iframe
-                title="Kalender Akademik UDINUS"
-                src={KALENDER_AKADEMIK_URL}
-                className="h-[460px] w-full rounded-xl border bg-white"
-              />
-            </TabsContent>
-          </CardContent>
-        </Tabs>
-      </Card>
-
-      <SectionCards summary={summary} loading={summaryLoading} />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
-        <Card className="flex flex-col lg:col-span-4">
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
-            <div className="flex flex-col gap-1">
-              <CardTitle>Perkembangan Indeks Prestasi</CardTitle>
-              <CardDescription>Grafik IPS dan IPK per semester</CardDescription>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => onNavigate('grafik')}>
-              Detail
-              <ArrowRight data-icon="inline-end" />
-            </Button>
-          </CardHeader>
-          <CardContent className="flex flex-1 flex-col">
-            {loadingWidgets ? (
-              <Skeleton className="min-h-[240px] w-full flex-1 rounded-lg" />
-            ) : chartData.length === 0 ? (
-              <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-center">
-                <div className="rounded-full bg-muted p-3">
-                  <TrendingUp className="size-5 text-muted-foreground" />
-                </div>
-                <div className="flex flex-col gap-0.5 px-4">
-                  <p className="text-sm font-medium">Data grafik belum tersedia</p>
-                  <p className="text-xs text-muted-foreground">
-                    Riwayat IPS per semester akan tampil di sini jika sudah tersedia dari SiAdin.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <ChartContainer config={chartConfig} className="min-h-[240px] w-full flex-1">
-                <AreaChart data={chartData} margin={{ left: -12, right: 12, top: 8 }}>
-                  <CartesianGrid vertical={false} />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis domain={[0, 4]} tickLine={false} axisLine={false} tickMargin={8} />
-                  <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
-                  <Area
-                    dataKey="ips"
-                    type="monotone"
-                    fill="var(--color-ips)"
-                    fillOpacity={0.2}
-                    stroke="var(--color-ips)"
-                    strokeWidth={2}
-                  />
-                  {hasIpk && (
-                    <Area
-                      dataKey="ipk"
-                      type="monotone"
-                      fill="var(--color-ipk)"
-                      fillOpacity={0.15}
-                      stroke="var(--color-ipk)"
-                      strokeWidth={2}
-                    />
-                  )}
-                </AreaChart>
-              </ChartContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="flex flex-col gap-4 lg:col-span-3">
+      {(loadingWidgets || pengumumanDosen.length > 0 || hasKulino) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {loadingWidgets && (
-            <Card>
-              <CardHeader className="pb-2">
-                <Skeleton className="h-5 w-40" />
-                <Skeleton className="h-3.5 w-48" />
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2">
-                {[1, 2].map((i) => (
-                  <div key={i} className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
-                    <div className="flex flex-col gap-1.5">
-                      <Skeleton className="h-3.5 w-36" />
-                      <Skeleton className="h-3 w-24" />
-                    </div>
-                    <Skeleton className="h-7 w-14 rounded-md" />
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+            <>
+              {[1, 2].map((cardIdx) => (
+                <Card key={cardIdx}>
+                  <CardHeader className="pb-2">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-3.5 w-48" />
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2">
+                    {[1, 2].map((i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between gap-2 rounded-lg border p-2.5"
+                      >
+                        <div className="flex flex-col gap-1.5">
+                          <Skeleton className="h-3.5 w-36" />
+                          <Skeleton className="h-3 w-24" />
+                        </div>
+                        <Skeleton className="h-7 w-14 rounded-md" />
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ))}
+            </>
           )}
+
           {!loadingWidgets && pengumumanDosen.length > 0 && (
-            <Card>
+            <Card className={!hasKulino ? 'lg:col-span-2' : ''}>
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
                 <div className="flex flex-col gap-0.5">
                   <CardTitle className="flex items-center gap-2 text-base">
@@ -601,8 +524,8 @@ export function OverviewView({
             </Card>
           )}
 
-          {hasKulino && (
-            <Card>
+          {!loadingWidgets && hasKulino && (
+            <Card className={pengumumanDosen.length === 0 ? 'lg:col-span-2' : ''}>
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
                 <div className="flex flex-col gap-0.5">
                   <CardTitle className="flex items-center gap-2 text-base">
@@ -669,7 +592,121 @@ export function OverviewView({
               </CardContent>
             </Card>
           )}
+        </div>
+      )}
 
+      <Card>
+        <Tabs defaultValue="weekly">
+          <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-1">
+              <CardTitle>Jadwal &amp; Kalender</CardTitle>
+              <CardDescription>
+                Jadwal kuliah mingguan dari KRS aktif dan kalender akademik UDINUS
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <TabsList>
+                <TabsTrigger value="weekly">Jadwal Mingguan</TabsTrigger>
+                <TabsTrigger value="calendar">Kalender Akademik</TabsTrigger>
+              </TabsList>
+              <Button variant="outline" size="sm" onClick={() => onNavigate('presensi')}>
+                Presensi
+                <ArrowRight data-icon="inline-end" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <TabsContent value="weekly" className="mt-0">
+              {loadingWidgets ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <div key={i} className="flex flex-col gap-2 rounded-xl border p-3">
+                      <Skeleton className="h-4 w-16" />
+                      <Skeleton className="h-14 w-full rounded-lg" />
+                      <Skeleton className="h-14 w-full rounded-lg" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <WeeklySchedule
+                  krsItems={krsItems}
+                  onSelectCourse={() => onNavigate('presensi')}
+                  onOpenKulino={(code) =>
+                    onOpenKulinoCourse ? onOpenKulinoCourse(code) : onNavigate('kulino')
+                  }
+                />
+              )}
+            </TabsContent>
+            <TabsContent value="calendar" className="mt-0">
+              <iframe
+                title="Kalender Akademik UDINUS"
+                src={KALENDER_AKADEMIK_URL}
+                className="h-[460px] w-full rounded-xl border bg-white"
+              />
+            </TabsContent>
+          </CardContent>
+        </Tabs>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
+        <Card className="flex flex-col lg:col-span-4">
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <CardTitle>Perkembangan Indeks Prestasi</CardTitle>
+              <CardDescription>Grafik IPS dan IPK per semester</CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => onNavigate('grafik')}>
+              Detail
+              <ArrowRight data-icon="inline-end" />
+            </Button>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col">
+            {loadingWidgets ? (
+              <Skeleton className="min-h-[240px] w-full flex-1 rounded-lg" />
+            ) : chartData.length === 0 ? (
+              <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-center">
+                <div className="rounded-full bg-muted p-3">
+                  <TrendingUp className="size-5 text-muted-foreground" />
+                </div>
+                <div className="flex flex-col gap-0.5 px-4">
+                  <p className="text-sm font-medium">Data grafik belum tersedia</p>
+                  <p className="text-xs text-muted-foreground">
+                    Riwayat IPS per semester akan tampil di sini jika sudah tersedia dari SiAdin.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <ChartContainer config={chartConfig} className="min-h-[240px] w-full flex-1">
+                <AreaChart data={chartData} margin={{ left: -12, right: 12, top: 8 }}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+                  <YAxis domain={[0, 4]} tickLine={false} axisLine={false} tickMargin={8} />
+                  <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
+                  <Area
+                    dataKey="ips"
+                    type="monotone"
+                    fill="var(--color-ips)"
+                    fillOpacity={0.2}
+                    stroke="var(--color-ips)"
+                    strokeWidth={2}
+                  />
+                  {hasIpk && (
+                    <Area
+                      dataKey="ipk"
+                      type="monotone"
+                      fill="var(--color-ipk)"
+                      fillOpacity={0.15}
+                      stroke="var(--color-ipk)"
+                      strokeWidth={2}
+                    />
+                  )}
+                </AreaChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-col gap-4 lg:col-span-3">
           <Card className="flex-1">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -707,6 +744,8 @@ export function OverviewView({
           </Card>
         </div>
       </div>
+
+      <SectionCards summary={summary} loading={summaryLoading} />
     </div>
   )
 }

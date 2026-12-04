@@ -11,7 +11,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { AppFooter } from '@/components/app-footer'
@@ -104,21 +104,28 @@ export function LoginPage({ onLogin, onOpenDocs }: Props) {
         </div>
 
         <div className="mx-auto my-8 w-full max-w-sm">
+          <div className="relative mb-6 overflow-hidden rounded-xl border bg-gradient-to-br from-[#0b2545] via-[#114d91] to-[#0f3566] p-5 text-white lg:hidden">
+            <img
+              src="/login-bg-poster.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 h-full w-full object-cover opacity-35"
+            />
+            <div className="relative z-10 flex flex-col gap-0.5">
+              <p className="text-base font-bold tracking-tight">SiAdin+</p>
+              <p className="text-xs text-sky-100/85">Portal Akademik &amp; LMS Kulino</p>
+            </div>
+          </div>
+
           <div className="mb-6 flex flex-col gap-1.5">
             <h2 className="text-2xl font-bold tracking-tight">Selamat datang kembali</h2>
             <p className="text-sm text-muted-foreground">
-              Masuk dengan NIM dan password akun SiAdin Anda
+              Masuk dengan NIM dan password SiAdin — sesi Kulino terhubung otomatis
             </p>
           </div>
 
           <Card className="shadow-sm">
-            <CardHeader className="pb-4">
-              <CardTitle className="text-base">Masuk ke Portal</CardTitle>
-              <CardDescription>
-                Sesi SiAdin &amp; Kulino akan terhubung otomatis
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+            <CardContent className="pt-6">
               <form onSubmit={submit}>
                 <FieldGroup>
                   <Field>
