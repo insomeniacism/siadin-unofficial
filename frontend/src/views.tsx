@@ -50,6 +50,7 @@ import {
 } from '@/components/ui/chart'
 import { Field as FormField, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { RichHtml } from '@/components/rich-html'
 import { Separator } from '@/components/ui/separator'
 import {
   Sheet,
@@ -1386,19 +1387,6 @@ function PdfDownloadButton({
 }
 
 /* ---------- Pengumuman ---------- */
-function stripHtml(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
-
 export function PengumumanView({
   data,
   token,
@@ -1519,9 +1507,10 @@ export function PengumumanView({
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                    {stripHtml(String(r.konten ?? ''))}
-                  </p>
+                  <RichHtml
+                    html={String(r.konten ?? '')}
+                    className="text-sm text-muted-foreground"
+                  />
                 </CardContent>
               </Card>
             ))}
@@ -1531,9 +1520,10 @@ export function PengumumanView({
                   <CardTitle className="text-base">{str(r.judul)}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                    {stripHtml(String(r.info ?? ''))}
-                  </p>
+                  <RichHtml
+                    html={String(r.info ?? '')}
+                    className="text-sm text-muted-foreground"
+                  />
                 </CardContent>
               </Card>
             ))}

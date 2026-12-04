@@ -8,6 +8,8 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Download,
   ExternalLink,
@@ -41,13 +43,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { RichHtml } from '@/components/rich-html'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -72,7 +68,6 @@ import {
   buildCourseTree,
   cleanCourseTitle,
   matchSiadinKrs,
-  stripHtmlCompact,
   type KulinoContentItem,
   type KulinoModule,
   type KulinoSection,
@@ -269,10 +264,12 @@ export function KulinoView({
   const [courseGrades, setCourseGrades] = useState<Record<number, KulinoGradeItem[]>>({})
   const [loadingCourseId, setLoadingCourseId] = useState<number | null>(null)
 
-  // In-app drawer state for previewing files, assignments, pages, forums
+  // In-app full-width activity reader & submission workspace
   const [activeModule, setActiveModule] = useState<KulinoModule | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string>('')
   const [previewMime, setPreviewMime] = useState<string>('')
+  const [pageHtml, setPageHtml] = useState<string>('')
+  const [activeContentIdx, setActiveContentIdx] = useState<number>(0)
   const [loadingModuleDetail, setLoadingModuleDetail] = useState(false)
 
   const [assignDetail, setAssignDetail] = useState<KulinoAssignment | null>(null)
@@ -383,6 +380,9 @@ export function KulinoView({
       initialTab: 'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya' = 'materi'
     ) => {
       setSelectedCourse(course)
+      setActiveModule(null)
+      setPageHtml('')
+      setPreviewMime('')
       setCourseTab(initialTab)
       setSelectedSectionId('all')
       if (courseSections[course.id]) return
@@ -537,6 +537,58 @@ export function KulinoView({
     }
   }
 
+  function closeActiveModule() {
+    setActiveModule(null)
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      setPreviewUrl('')
+    }
+    setPreviewMime('')
+    setPageHtml('')
+    setActiveContentIdx(0)
+  }
+
+  function isPreviewableItem(item: KulinoContentItem): { pdf: boolean; img: boolean; html: boolean } {
+    const mime = item.mimetype?.toLowerCase() ?? ''
+    const fname = item.filename?.toLowerCase() ?? ''
+    return {
+      pdf: mime.includes('pdf') || fname.endsWith('.pdf'),
+      img: mime.startsWith('image/'),
+      html: mime.includes('html') || fname.endsWith('.html') || fname.endsWith('.htm'),
+    }
+  }
+
+  async function loadContentPreview(item: KulinoContentItem, idx: number) {
+    setActiveContentIdx(idx)
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      setPreviewUrl('')
+    }
+    setPreviewMime('')
+    setPageHtml('')
+    if (!item.fileurl) return
+
+    const kind = isPreviewableItem(item)
+    if (!kind.pdf && !kind.img && !kind.html) return
+
+    setLoadingModuleDetail(true)
+    try {
+      const blob = await kulinoFetchFileBlob(item.fileurl, token)
+      if (kind.html) {
+        const text = await blob.text()
+        setPageHtml(text)
+        setPreviewMime('text/html')
+      } else {
+        setPreviewUrl(URL.createObjectURL(blob))
+        setPreviewMime(kind.pdf ? 'application/pdf' : item.mimetype || 'image/*')
+      }
+    } catch {
+      // fallback to download button below
+    } finally {
+      setLoadingModuleDetail(false)
+    }
+  }
+
   async function openModuleInApp(mod: KulinoModule) {
     setActiveModule(mod)
     if (previewUrl) {
@@ -544,6 +596,8 @@ export function KulinoView({
       setPreviewUrl('')
     }
     setPreviewMime('')
+    setPageHtml('')
+    setActiveContentIdx(0)
     setAssignDetail(null)
     setAssignStatus(null)
     setAssignMode('file')
@@ -556,23 +610,16 @@ export function KulinoView({
     setShowNewTopic(false)
     setNewTopicSubject('')
     setNewTopicMessage('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
 
     if (mod.modname === 'resource' || mod.modname === 'folder' || mod.modname === 'page') {
-      const firstFile = mod.contents?.[0]
-      if (
-        firstFile?.fileurl &&
-        (firstFile.mimetype?.includes('pdf') || firstFile.mimetype?.startsWith('image/'))
-      ) {
-        setLoadingModuleDetail(true)
-        try {
-          const blob = await kulinoFetchFileBlob(firstFile.fileurl, token)
-          setPreviewUrl(URL.createObjectURL(blob))
-          setPreviewMime(firstFile.mimetype)
-        } catch {
-          // fallback to download button below
-        } finally {
-          setLoadingModuleDetail(false)
-        }
+      const contents = mod.contents ?? []
+      const previewIdx = contents.findIndex((c) => {
+        const k = isPreviewableItem(c)
+        return Boolean(c.fileurl && (k.pdf || k.img || k.html))
+      })
+      if (previewIdx >= 0) {
+        await loadContentPreview(contents[previewIdx], previewIdx)
       }
       return
     }
@@ -790,6 +837,602 @@ export function KulinoView({
       assignStatus?.lastattempt?.submission?.plugins?.flatMap(
         (p) => p.fileareas?.flatMap((f) => f.files ?? []) ?? []
       ) ?? []
+    const submittedOnlineText =
+      assignStatus?.lastattempt?.submission?.plugins
+        ?.flatMap((p) => p.editorfields?.map((ef) => ef.text ?? '') ?? [])
+        .filter(Boolean)
+        .join('\n') ?? ''
+
+    const navigableMods = allMods.filter((m) => m.modname !== 'quiz' && m.modname !== 'url')
+    const activeModIndex = activeModule
+      ? navigableMods.findIndex((m) => m.id === activeModule.id)
+      : -1
+    const prevMod = activeModIndex > 0 ? navigableMods[activeModIndex - 1] : null
+    const nextMod =
+      activeModIndex >= 0 && activeModIndex < navigableMods.length - 1
+        ? navigableMods[activeModIndex + 1]
+        : null
+
+    if (activeModule) {
+      const activeMeta = moduleMeta(activeModule.modname)
+      const ActiveIcon = activeMeta.icon
+      const activeSectionName =
+        navigableMods[activeModIndex]?.sectionName ??
+        allMods.find((m) => m.id === activeModule.id)?.sectionName
+      const activeGrade = gradeByCmid.get(activeModule.id)
+      const activeAssignMeta = assignDetail ?? assignsMap.get(activeModule.id)
+      const hasFilesOrPreview =
+        Boolean(activeModule.description?.trim()) ||
+        Boolean(pageHtml) ||
+        Boolean(previewUrl) ||
+        (activeModule.contents?.length ?? 0) > 0
+
+      return (
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Button variant="outline" size="sm" onClick={closeActiveModule}>
+              <ArrowLeft data-icon="inline-start" />
+              Kembali ke {cleaned.title}
+            </Button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!prevMod}
+                  onClick={() => prevMod && openModuleInApp(prevMod)}
+                >
+                  <ChevronLeft data-icon="inline-start" />
+                  Sebelumnya
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!nextMod}
+                  onClick={() => nextMod && openModuleInApp(nextMod)}
+                >
+                  Berikutnya
+                  <ChevronRight data-icon="inline-end" />
+                </Button>
+              </div>
+              {activeModule.url && (
+                <Button variant="outline" size="sm" asChild>
+                  <a href={activeModule.url} target="_blank" rel="noreferrer">
+                    <ExternalLink data-icon="inline-start" />
+                    Buka di Web Kulino
+                  </a>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <Card>
+            <CardContent className="flex flex-col justify-between gap-4 pt-6 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3.5">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <ActiveIcon className="size-5" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary">{activeMeta.label}</Badge>
+                    {activeSectionName && (
+                      <span className="text-xs text-muted-foreground">{activeSectionName}</span>
+                    )}
+                  </div>
+                  <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+                    {activeModule.name}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {krsInfo?.kdmk || cleaned.code || selectedCourse.shortname} · {cleaned.title}
+                  </p>
+                </div>
+              </div>
+
+              {activeModule.modname === 'assign' && activeAssignMeta?.duedate ? (
+                <div className="flex shrink-0 flex-col items-start gap-0.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 sm:items-end">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Batas Pengumpulan
+                  </span>
+                  <span className="text-sm font-semibold">
+                    {formatUnix(activeAssignMeta.duedate)}
+                  </span>
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          {loadingModuleDetail && <Skeleton className="h-[420px] w-full rounded-xl" />}
+
+          {/* Resource / Folder / Page Full Reader */}
+          {(activeModule.modname === 'resource' ||
+            activeModule.modname === 'folder' ||
+            activeModule.modname === 'page') &&
+            !loadingModuleDetail && (
+              <div className="flex flex-col gap-4">
+                {activeModule.description?.trim() && (
+                  <Card>
+                    <CardContent className="pt-6">
+                      <RichHtml html={activeModule.description} />
+                    </CardContent>
+                  </Card>
+                )}
+
+                {pageHtml && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm">Konten Halaman</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <RichHtml html={pageHtml} />
+                    </CardContent>
+                  </Card>
+                )}
+
+                {previewUrl && previewMime.includes('pdf') && (
+                  <iframe
+                    title={activeModule.name}
+                    src={previewUrl}
+                    className="h-[75vh] min-h-[540px] w-full rounded-xl border bg-white"
+                  />
+                )}
+
+                {previewUrl && previewMime.startsWith('image/') && (
+                  <div className="flex justify-center rounded-xl border bg-muted/20 p-4">
+                    <img
+                      src={previewUrl}
+                      alt={activeModule.name}
+                      className="max-h-[75vh] w-full rounded-lg object-contain"
+                    />
+                  </div>
+                )}
+
+                {(activeModule.contents?.length ?? 0) > 0 && (
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">Berkas &amp; Lampiran Materi</CardTitle>
+                      <CardDescription>
+                        {activeModule.contents?.length} berkas tersedia
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-2">
+                      {(activeModule.contents ?? []).map((item, idx) => {
+                        const kind = isPreviewableItem(item)
+                        const canPreview = Boolean(item.fileurl && (kind.pdf || kind.img || kind.html))
+                        const isActivePreview = idx === activeContentIdx && (Boolean(previewUrl) || Boolean(pageHtml))
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${
+                              isActivePreview ? 'border-primary/40 bg-primary/5' : ''
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-col gap-0.5">
+                              <span className="truncate text-sm font-medium">
+                                {item.filename || 'Berkas'}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                {formatBytes(item.filesize)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {canPreview && (
+                                <Button
+                                  variant={isActivePreview ? 'secondary' : 'outline'}
+                                  size="sm"
+                                  onClick={() => loadContentPreview(item, idx)}
+                                >
+                                  <Eye data-icon="inline-start" />
+                                  {isActivePreview ? 'Sedang Ditampilkan' : 'Pratinjau'}
+                                </Button>
+                              )}
+                              {item.fileurl && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleDownloadFile(item)}
+                                >
+                                  <Download data-icon="inline-start" />
+                                  Unduh
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {!hasFilesOrPreview && (
+                  <Card className="border-dashed">
+                    <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+                      <BookOpen className="size-6 text-muted-foreground" />
+                      <p className="text-sm text-muted-foreground">
+                        Konten modul ini tidak menyediakan berkas langsung dari API.
+                      </p>
+                      {activeModule.url && (
+                        <Button variant="outline" size="sm" asChild>
+                          <a href={activeModule.url} target="_blank" rel="noreferrer">
+                            <ExternalLink data-icon="inline-start" />
+                            Buka di Web Kulino
+                          </a>
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            )}
+
+          {/* Assignment 2-Column Workspace */}
+          {activeModule.modname === 'assign' && !loadingModuleDetail && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="flex flex-col gap-4 lg:col-span-7">
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Instruksi Tugas</CardTitle>
+                    {activeAssignMeta?.duedate ? (
+                      <CardDescription>
+                        Batas waktu: {formatUnix(activeAssignMeta.duedate)}
+                      </CardDescription>
+                    ) : null}
+                  </CardHeader>
+                  <CardContent>
+                    {assignDetail?.intro || activeModule.description ? (
+                      <RichHtml html={assignDetail?.intro || activeModule.description} />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Tidak ada instruksi tertulis pada tugas ini.
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {(assignDetail?.introattachments?.length ?? 0) > 0 && (
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">Lampiran Soal</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-2">
+                      {assignDetail?.introattachments?.map((att, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2 rounded-lg border p-3"
+                        >
+                          <span className="truncate text-sm font-medium">{att.filename}</span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDownloadFile(att)}
+                          >
+                            <Download data-icon="inline-start" />
+                            Unduh
+                          </Button>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {(assignStatus?.feedback?.gradefordisplay || activeGrade?.feedback) && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <CardTitle className="text-sm">Nilai &amp; Umpan Balik</CardTitle>
+                        {assignStatus?.feedback?.gradefordisplay && (
+                          <Badge variant="secondary">
+                            {htmlToPlainText(assignStatus.feedback.gradefordisplay)}
+                          </Badge>
+                        )}
+                      </div>
+                    </CardHeader>
+                    {activeGrade?.feedback && (
+                      <CardContent>
+                        <RichHtml html={activeGrade.feedback} />
+                      </CardContent>
+                    )}
+                  </Card>
+                )}
+              </div>
+
+              <div className="lg:col-span-5">
+                <Card className="lg:sticky lg:top-6">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="text-base">Pengumpulan Tugas</CardTitle>
+                      <Badge variant={subStatus === 'submitted' ? 'secondary' : 'outline'}>
+                        {subStatus === 'submitted'
+                          ? 'Sudah Dikumpulkan'
+                          : subStatus === 'draft'
+                            ? 'Draft'
+                            : 'Belum Dikumpulkan'}
+                      </Badge>
+                    </div>
+                    {assignStatus?.feedback?.gradefordisplay && (
+                      <CardDescription>
+                        Nilai: {htmlToPlainText(assignStatus.feedback.gradefordisplay)}
+                      </CardDescription>
+                    )}
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    {submittedFiles.length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        <p className="text-xs text-muted-foreground">File terkumpul:</p>
+                        {submittedFiles.map((f, i) => (
+                          <div
+                            key={i}
+                            className="flex items-center justify-between rounded-md border px-3 py-1.5 text-xs"
+                          >
+                            <span className="truncate">{f.filename}</span>
+                            {f.fileurl && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDownloadFile(f)}
+                              >
+                                <Download />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {submittedOnlineText && (
+                      <div className="flex flex-col gap-1.5 rounded-md border bg-muted/35 p-3">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Jawaban Teks Terkumpul:
+                        </p>
+                        <RichHtml html={submittedOnlineText} className="text-xs" />
+                      </div>
+                    )}
+
+                    <Separator />
+
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={assignMode === 'file' ? 'secondary' : 'outline'}
+                        onClick={() => setAssignMode('file')}
+                      >
+                        Upload File
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={assignMode === 'text' ? 'secondary' : 'outline'}
+                        onClick={() => setAssignMode('text')}
+                      >
+                        Teks Online
+                      </Button>
+                    </div>
+
+                    {assignMode === 'file' ? (
+                      <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor="assign-file">Upload File Tugas</FieldLabel>
+                          <Input
+                            id="assign-file"
+                            type="file"
+                            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                          />
+                        </Field>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            disabled={!uploadFile || submittingAssign}
+                            onClick={() => handleAssignSubmit(true)}
+                          >
+                            {submittingAssign ? (
+                              <Loader2 className="animate-spin" data-icon="inline-start" />
+                            ) : (
+                              <Upload data-icon="inline-start" />
+                            )}
+                            Kumpulkan Tugas
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!uploadFile || submittingAssign}
+                            onClick={() => handleAssignSubmit(false)}
+                          >
+                            Simpan Draft
+                          </Button>
+                        </div>
+                      </FieldGroup>
+                    ) : (
+                      <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor="assign-text">Jawaban Teks Online</FieldLabel>
+                          <textarea
+                            id="assign-text"
+                            rows={6}
+                            value={onlineText}
+                            onChange={(e) => setOnlineText(e.target.value)}
+                            placeholder="Tulis jawaban tugas secara langsung..."
+                            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+                          />
+                        </Field>
+                        <Button
+                          size="sm"
+                          disabled={!onlineText.trim() || submittingAssign}
+                          onClick={() => handleAssignSubmit(true)}
+                        >
+                          {submittingAssign ? (
+                            <Loader2 className="animate-spin" data-icon="inline-start" />
+                          ) : (
+                            <Upload data-icon="inline-start" />
+                          )}
+                          Simpan Jawaban Teks
+                        </Button>
+                      </FieldGroup>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
+
+          {/* Forum Discussions Full Stream */}
+          {activeModule.modname === 'forum' && !loadingModuleDetail && (
+            <div className="flex flex-col gap-4">
+              {activeModule.description?.trim() && (
+                <Card>
+                  <CardContent className="pt-6">
+                    <RichHtml html={activeModule.description} />
+                  </CardContent>
+                </Card>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  {forumPosts.length} topik diskusi
+                </span>
+                {activeModule.instance && (
+                  <Button
+                    size="sm"
+                    variant={showNewTopic ? 'secondary' : 'outline'}
+                    onClick={() => setShowNewTopic((v) => !v)}
+                  >
+                    <Plus data-icon="inline-start" />
+                    Topik Baru
+                  </Button>
+                )}
+              </div>
+
+              {showNewTopic && (
+                <Card>
+                  <CardContent className="pt-6">
+                    <form onSubmit={handleCreateForumTopic} className="flex flex-col gap-3">
+                      <Input
+                        placeholder="Judul topik diskusi..."
+                        value={newTopicSubject}
+                        onChange={(e) => setNewTopicSubject(e.target.value)}
+                        required
+                      />
+                      <textarea
+                        rows={4}
+                        placeholder="Tulis pesan topik baru..."
+                        value={newTopicMessage}
+                        onChange={(e) => setNewTopicMessage(e.target.value)}
+                        required
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setShowNewTopic(false)}
+                        >
+                          Batal
+                        </Button>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={
+                            creatingTopic || !newTopicSubject.trim() || !newTopicMessage.trim()
+                          }
+                        >
+                          {creatingTopic ? 'Membuat...' : 'Posting Topik'}
+                        </Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+
+              {forumPosts.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                    Belum ada topik pengumuman atau diskusi.
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {forumPosts.map((post) => {
+                    const discId = post.discussion ?? post.id
+                    const isExpanded = activeDiscussionId === discId
+                    return (
+                      <Card key={post.id}>
+                        <CardHeader className="pb-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex flex-col gap-1">
+                              <CardTitle className="text-base">{post.name}</CardTitle>
+                              <CardDescription>
+                                {post.userfullname || 'Dosen'} · {formatUnix(post.created)}
+                              </CardDescription>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant={isExpanded ? 'secondary' : 'outline'}
+                              onClick={() =>
+                                isExpanded
+                                  ? setActiveDiscussionId(null)
+                                  : loadDiscussionReplies(discId)
+                              }
+                            >
+                              {isExpanded ? 'Tutup Diskusi' : 'Balas / Diskusi'}
+                            </Button>
+                          </div>
+                        </CardHeader>
+                        {post.message && (
+                          <CardContent>
+                            <RichHtml html={post.message} />
+                          </CardContent>
+                        )}
+                        {isExpanded && (
+                          <CardContent className="flex flex-col gap-3 border-t pt-4">
+                            {loadingReplies ? (
+                              <Skeleton className="h-20 w-full rounded-md" />
+                            ) : (
+                              <div className="flex flex-col gap-2.5">
+                                {discussionReplies.slice(1).map((rep) => (
+                                  <div
+                                    key={rep.id}
+                                    className="rounded-lg border bg-muted/40 p-3.5"
+                                  >
+                                    <p className="text-xs font-semibold text-foreground">
+                                      {rep.author?.fullname || 'Mahasiswa'} ·{' '}
+                                      <span className="font-normal text-muted-foreground">
+                                        {formatUnix(rep.timecreated)}
+                                      </span>
+                                    </p>
+                                    {rep.message && (
+                                      <RichHtml html={rep.message} className="mt-2 text-sm" />
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div className="flex gap-2">
+                              <Input
+                                placeholder="Tulis balasan diskusi..."
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                              />
+                              <Button
+                                size="sm"
+                                disabled={sendingReply || !replyText.trim()}
+                                onClick={() => handleSendForumReply(post)}
+                              >
+                                {sendingReply ? 'Mengirim...' : 'Kirim'}
+                              </Button>
+                            </div>
+                          </CardContent>
+                        )}
+                      </Card>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )
+    }
 
     const renderModuleRow = (mod: KulinoModule) => {
       const meta = moduleMeta(mod.modname)
@@ -993,20 +1636,23 @@ export function KulinoView({
                             </Badge>
                           </div>
                           {topic.summaryText && (
-                            <CardDescription className="whitespace-pre-wrap">
-                              {topic.summaryText}
-                            </CardDescription>
+                            <RichHtml
+                              html={topic.summaryHtml || topic.summaryText}
+                              className="mt-1 text-sm text-muted-foreground"
+                            />
                           )}
                         </CardHeader>
                         <CardContent className="flex flex-col gap-3">
-                          {topic.notes.map((note, idx) => (
-                            <div
-                              key={idx}
-                              className="rounded-lg border border-dashed bg-muted/35 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap"
-                            >
-                              {note}
-                            </div>
-                          ))}
+                          {(topic.notesHtml.length > 0 ? topic.notesHtml : topic.notes).map(
+                            (note, idx) => (
+                              <div
+                                key={idx}
+                                className="rounded-lg border border-dashed bg-muted/35 px-3.5 py-2.5"
+                              >
+                                <RichHtml html={note} className="text-xs text-muted-foreground" />
+                              </div>
+                            )
+                          )}
 
                           {topic.modules.map((mod) => renderModuleRow(mod))}
 
@@ -1147,9 +1793,10 @@ export function KulinoView({
                               <div className="flex flex-col gap-0.5">
                                 <span className="font-medium">{htmlToPlainText(g.itemname ?? '')}</span>
                                 {g.feedback && (
-                                  <span className="text-xs text-muted-foreground">
-                                    Catatan: {stripHtmlCompact(g.feedback)}
-                                  </span>
+                                  <RichHtml
+                                    html={g.feedback}
+                                    className="text-xs text-muted-foreground"
+                                  />
                                 )}
                               </div>
                             </TableCell>
@@ -1209,396 +1856,6 @@ export function KulinoView({
             </TabsContent>
           </Tabs>
         )}
-
-        {/* In-App Activity Drawer */}
-        <Sheet open={Boolean(activeModule)} onOpenChange={(open) => !open && setActiveModule(null)}>
-          <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
-            <SheetHeader>
-              <SheetTitle>{activeModule?.name ?? 'Detail Aktivitas'}</SheetTitle>
-              <SheetDescription>
-                {activeModule ? moduleMeta(activeModule.modname).label : ''} ·{' '}
-                {cleaned.title}
-              </SheetDescription>
-            </SheetHeader>
-
-            <div className="mt-6 flex flex-col gap-5">
-              {loadingModuleDetail && <Skeleton className="h-48 w-full rounded-lg" />}
-
-              {/* Resource / Folder / Page Preview & Download */}
-              {(activeModule?.modname === 'resource' ||
-                activeModule?.modname === 'folder' ||
-                activeModule?.modname === 'page') && (
-                <div className="flex flex-col gap-3">
-                  {previewUrl && previewMime.includes('pdf') && (
-                    <iframe
-                      title={activeModule.name}
-                      src={previewUrl}
-                      className="h-[460px] w-full rounded-lg border bg-white"
-                    />
-                  )}
-                  {previewUrl && previewMime.startsWith('image/') && (
-                    <img
-                      src={previewUrl}
-                      alt={activeModule.name}
-                      className="max-h-[420px] w-full rounded-lg border object-contain"
-                    />
-                  )}
-                  {(activeModule.contents ?? []).map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between gap-2 rounded-lg border p-3"
-                    >
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate text-sm font-medium">
-                          {item.filename || 'Berkas'}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatBytes(item.filesize)}
-                        </span>
-                      </div>
-                      {item.fileurl && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleDownloadFile(item)}
-                        >
-                          <Download data-icon="inline-start" />
-                          Unduh
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Assignment Detail, Status & In-App Submission */}
-              {activeModule?.modname === 'assign' && !loadingModuleDetail && (
-                <div className="flex flex-col gap-4">
-                  {assignDetail?.intro && (
-                    <Card>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">Instruksi Tugas</CardTitle>
-                        {assignDetail.duedate ? (
-                          <CardDescription>
-                            Batas waktu: {formatUnix(assignDetail.duedate)}
-                          </CardDescription>
-                        ) : null}
-                      </CardHeader>
-                      <CardContent className="whitespace-pre-wrap text-sm text-muted-foreground">
-                        {htmlToPlainText(assignDetail.intro)}
-                      </CardContent>
-                    </Card>
-                  )}
-
-                  {(assignDetail?.introattachments?.length ?? 0) > 0 && (
-                    <div className="flex flex-col gap-2">
-                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Lampiran Soal
-                      </p>
-                      {assignDetail?.introattachments?.map((att, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between gap-2 rounded-lg border p-2.5"
-                        >
-                          <span className="truncate text-sm">{att.filename}</span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleDownloadFile(att)}
-                          >
-                            <Download data-icon="inline-start" />
-                            Unduh
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <Card>
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <CardTitle className="text-sm">Status Pengumpulan</CardTitle>
-                        <Badge variant={subStatus === 'submitted' ? 'secondary' : 'outline'}>
-                          {subStatus === 'submitted'
-                            ? 'Sudah Dikumpulkan'
-                            : subStatus === 'draft'
-                              ? 'Draft'
-                              : 'Belum Dikumpulkan'}
-                        </Badge>
-                      </div>
-                      {assignStatus?.feedback?.gradefordisplay && (
-                        <CardDescription>
-                          Nilai: {htmlToPlainText(assignStatus.feedback.gradefordisplay)}
-                        </CardDescription>
-                      )}
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-3">
-                      {submittedFiles.length > 0 && (
-                        <div className="flex flex-col gap-1.5">
-                          <p className="text-xs text-muted-foreground">File terkumpul:</p>
-                          {submittedFiles.map((f, i) => (
-                            <div
-                              key={i}
-                              className="flex items-center justify-between rounded-md border px-3 py-1.5 text-xs"
-                            >
-                              <span className="truncate">{f.filename}</span>
-                              {f.fileurl && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleDownloadFile(f)}
-                                >
-                                  <Download />
-                                </Button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <Separator />
-
-                      <div className="flex gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={assignMode === 'file' ? 'secondary' : 'outline'}
-                          onClick={() => setAssignMode('file')}
-                        >
-                          Upload File
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={assignMode === 'text' ? 'secondary' : 'outline'}
-                          onClick={() => setAssignMode('text')}
-                        >
-                          Teks Online
-                        </Button>
-                      </div>
-
-                      {assignMode === 'file' ? (
-                        <FieldGroup>
-                          <Field>
-                            <FieldLabel htmlFor="assign-file">Upload File Tugas</FieldLabel>
-                            <Input
-                              id="assign-file"
-                              type="file"
-                              onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                            />
-                          </Field>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              disabled={!uploadFile || submittingAssign}
-                              onClick={() => handleAssignSubmit(true)}
-                            >
-                              {submittingAssign ? (
-                                <Loader2 className="animate-spin" data-icon="inline-start" />
-                              ) : (
-                                <Upload data-icon="inline-start" />
-                              )}
-                              Kumpulkan Tugas
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={!uploadFile || submittingAssign}
-                              onClick={() => handleAssignSubmit(false)}
-                            >
-                              Simpan Draft
-                            </Button>
-                          </div>
-                        </FieldGroup>
-                      ) : (
-                        <FieldGroup>
-                          <Field>
-                            <FieldLabel htmlFor="assign-text">Jawaban Teks Online</FieldLabel>
-                            <textarea
-                              id="assign-text"
-                              rows={5}
-                              value={onlineText}
-                              onChange={(e) => setOnlineText(e.target.value)}
-                              placeholder="Tulis jawaban tugas secara langsung..."
-                              className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-                            />
-                          </Field>
-                          <Button
-                            size="sm"
-                            disabled={!onlineText.trim() || submittingAssign}
-                            onClick={() => handleAssignSubmit(true)}
-                          >
-                            {submittingAssign ? (
-                              <Loader2 className="animate-spin" data-icon="inline-start" />
-                            ) : (
-                              <Upload data-icon="inline-start" />
-                            )}
-                            Simpan Jawaban Teks
-                          </Button>
-                        </FieldGroup>
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-
-              {/* Forum Discussions */}
-              {activeModule?.modname === 'forum' && !loadingModuleDetail && (
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {forumPosts.length} topik diskusi
-                    </span>
-                    {activeModule.instance && (
-                      <Button
-                        size="sm"
-                        variant={showNewTopic ? 'secondary' : 'outline'}
-                        onClick={() => setShowNewTopic((v) => !v)}
-                      >
-                        <Plus data-icon="inline-start" />
-                        Topik Baru
-                      </Button>
-                    )}
-                  </div>
-
-                  {showNewTopic && (
-                    <Card>
-                      <CardContent className="pt-4">
-                        <form onSubmit={handleCreateForumTopic} className="flex flex-col gap-3">
-                          <Input
-                            placeholder="Judul topik diskusi..."
-                            value={newTopicSubject}
-                            onChange={(e) => setNewTopicSubject(e.target.value)}
-                            required
-                          />
-                          <textarea
-                            rows={3}
-                            placeholder="Tulis pesan topik baru..."
-                            value={newTopicMessage}
-                            onChange={(e) => setNewTopicMessage(e.target.value)}
-                            required
-                            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setShowNewTopic(false)}
-                            >
-                              Batal
-                            </Button>
-                            <Button
-                              type="submit"
-                              size="sm"
-                              disabled={
-                                creatingTopic || !newTopicSubject.trim() || !newTopicMessage.trim()
-                              }
-                            >
-                              {creatingTopic ? 'Membuat...' : 'Posting Topik'}
-                            </Button>
-                          </div>
-                        </form>
-                      </CardContent>
-                    </Card>
-                  )}
-
-                  {forumPosts.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Belum ada topik pengumuman atau diskusi.
-                    </p>
-                  ) : (
-                    forumPosts.map((post) => {
-                      const discId = post.discussion ?? post.id
-                      const isExpanded = activeDiscussionId === discId
-                      return (
-                        <Card key={post.id}>
-                          <CardHeader className="pb-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <CardTitle className="text-sm">{post.name}</CardTitle>
-                                <CardDescription>
-                                  {post.userfullname || 'Dosen'} · {formatUnix(post.created)}
-                                </CardDescription>
-                              </div>
-                              <Button
-                                size="sm"
-                                variant={isExpanded ? 'secondary' : 'outline'}
-                                onClick={() =>
-                                  isExpanded
-                                    ? setActiveDiscussionId(null)
-                                    : loadDiscussionReplies(discId)
-                                }
-                              >
-                                {isExpanded ? 'Tutup' : 'Balas / Diskusi'}
-                              </Button>
-                            </div>
-                          </CardHeader>
-                          {post.message && (
-                            <CardContent className="text-sm text-muted-foreground">
-                              {htmlToPlainText(post.message)}
-                            </CardContent>
-                          )}
-                          {isExpanded && (
-                            <CardContent className="flex flex-col gap-3 border-t pt-3">
-                              {loadingReplies ? (
-                                <Skeleton className="h-16 w-full rounded-md" />
-                              ) : (
-                                <div className="flex flex-col gap-2">
-                                  {discussionReplies.slice(1).map((rep) => (
-                                    <div
-                                      key={rep.id}
-                                      className="rounded-md bg-muted/50 p-2.5 text-xs"
-                                    >
-                                      <p className="font-medium text-foreground">
-                                        {rep.author?.fullname || 'Mahasiswa'} ·{' '}
-                                        <span className="font-normal text-muted-foreground">
-                                          {formatUnix(rep.timecreated)}
-                                        </span>
-                                      </p>
-                                      {rep.message && (
-                                        <p className="mt-1 text-muted-foreground">
-                                          {htmlToPlainText(rep.message)}
-                                        </p>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              <div className="flex gap-2">
-                                <Input
-                                  placeholder="Tulis balasan diskusi..."
-                                  value={replyText}
-                                  onChange={(e) => setReplyText(e.target.value)}
-                                />
-                                <Button
-                                  size="sm"
-                                  disabled={sendingReply || !replyText.trim()}
-                                  onClick={() => handleSendForumReply(post)}
-                                >
-                                  {sendingReply ? 'Mengirim...' : 'Kirim'}
-                                </Button>
-                              </div>
-                            </CardContent>
-                          )}
-                        </Card>
-                      )
-                    })
-                  )}
-                </div>
-              )}
-
-              {activeModule?.url && (
-                <Button variant="ghost" size="sm" asChild className="w-fit">
-                  <a href={activeModule.url} target="_blank" rel="noreferrer">
-                    <ExternalLink data-icon="inline-start" />
-                    Buka di Web Kulino
-                  </a>
-                </Button>
-              )}
-            </div>
-          </SheetContent>
-        </Sheet>
       </div>
     )
   }
