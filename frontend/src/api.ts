@@ -3,6 +3,17 @@ const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 const responseCache = new Map<string, unknown>()
 const inflightRequests = new Map<string, Promise<unknown>>()
 
+let authExpiredHandler: (() => void) | null = null
+let authExpiredNotified = false
+
+export function setAuthExpiredHandler(cb: (() => void) | null) {
+  authExpiredHandler = cb
+}
+
+export function resetAuthExpiredGuard() {
+  authExpiredNotified = false
+}
+
 export function clearApiCache(prefix?: string) {
   if (!prefix) {
     responseCache.clear()
@@ -42,6 +53,16 @@ function cachedFetch<T>(cacheKey: string, fetcher: () => Promise<T>): Promise<T>
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      !path.startsWith('/login') &&
+      !path.startsWith('/kulino/') &&
+      authExpiredHandler &&
+      !authExpiredNotified
+    ) {
+      authExpiredNotified = true
+      authExpiredHandler()
+    }
     const err = await res.json().catch(() => ({}))
     const fallback =
       res.status === 401 || res.status === 400
@@ -62,6 +83,7 @@ export type LoginResponse = {
 }
 
 export async function login(username: string, password: string) {
+  resetAuthExpiredGuard()
   return api<LoginResponse>('/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

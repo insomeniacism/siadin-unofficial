@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import {
   BookOpen,
   Calculator,
@@ -7,6 +8,7 @@ import {
   Code2,
   Cpu,
   Database,
+  Download,
   Globe,
   Laptop,
   MapPin,
@@ -15,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { exportKrsToIcs } from '@/lib/ics-export'
 import { cn } from '@/lib/utils'
 
 type ScheduleSlot = {
@@ -225,9 +228,27 @@ export function WeeklySchedule({
           <span className="text-sm font-semibold capitalize">{monthLabel}</span>
           <Badge variant="outline">{totalSlots} Sesi / Minggu</Badge>
         </div>
-        <span className="text-xs text-muted-foreground">
-          Klik blok kelas untuk melihat detail &amp; aksi cepat
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            Klik blok kelas untuk melihat detail &amp; aksi cepat
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const count = exportKrsToIcs(krsItems)
+              if (count > 0) {
+                toast.success(`${count} sesi kuliah diekspor ke file .ics`)
+              } else {
+                toast.error('Belum ada jadwal kuliah yang bisa diekspor')
+              }
+            }}
+          >
+            <Download data-icon="inline-start" />
+            Ekspor .ics
+          </Button>
+        </div>
       </div>
 
       <div className="relative overflow-x-auto rounded-xl border bg-background">

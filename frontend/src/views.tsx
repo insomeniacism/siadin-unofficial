@@ -50,6 +50,7 @@ import {
 } from '@/components/ui/chart'
 import { Field as FormField, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { IpkSimulator } from '@/components/ipk-simulator'
 import { RichHtml } from '@/components/rich-html'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -72,6 +73,7 @@ import {
 import { DataView } from '@/components/DataView'
 import { clearApiCache, downloadSiadinPdf, getJson, postJson } from '@/api'
 import { label, photoUrl, rupiah, tanggal } from '@/lib/format'
+import { exportExamsToIcs, exportKrsToIcs } from '@/lib/ics-export'
 
 type AnyObj = Record<string, unknown>
 
@@ -1585,6 +1587,24 @@ export function KrsView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {rows.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const count = exportKrsToIcs(rows, str(body.ta, ''))
+                if (count > 0) {
+                  toast.success(`${count} jadwal kuliah diekspor ke file .ics`)
+                } else {
+                  toast.error('Tidak ada jadwal hari/jam yang valid untuk diekspor')
+                }
+              }}
+            >
+              <CalendarIcon data-icon="inline-start" />
+              Ekspor .ics
+            </Button>
+          )}
           {token && kodeTa && (
             <PdfDownloadButton
               path={`/kartu-krs?ta=${encodeURIComponent(kodeTa)}`}
@@ -1726,7 +1746,14 @@ export function KhsView({ data, token }: { data: unknown; token?: string }) {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Indeks Prestasi Semester (IPS)</CardDescription>
-              <CardTitle className="text-2xl tabular-nums">{str(body.ips, '0.00')}</CardTitle>
+              <CardTitle className="text-2xl tabular-nums">
+                {(() => {
+                  const n = Number(body.ips)
+                  return body.ips !== undefined && body.ips !== null && Number.isFinite(n) && n > 0
+                    ? n.toFixed(2)
+                    : '--'
+                })()}
+              </CardTitle>
             </CardHeader>
           </Card>
           <Card>
@@ -1904,7 +1931,25 @@ export function JadwalUjianView({
           <h3 className="text-lg font-semibold">{title}</h3>
           <p className="text-sm text-muted-foreground">Daftar jadwal & kelayakan mengikuti ujian</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {rows.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const count = exportExamsToIcs(rows, kind)
+                if (count > 0) {
+                  toast.success(`${count} jadwal ${kind.toUpperCase()} diekspor ke file .ics`)
+                } else {
+                  toast.error(`Jadwal tanggal/jam ${kind.toUpperCase()} belum lengkap untuk diekspor`)
+                }
+              }}
+            >
+              <CalendarIcon data-icon="inline-start" />
+              Ekspor .ics
+            </Button>
+          )}
           <StatusBadge ok={Number(body.is_krs_verified)}>KRS Terverifikasi</StatusBadge>
           <StatusBadge ok={Number(body[periode])}>Periode Ujian</StatusBadge>
           {'is_bayar' in body && (
@@ -2168,6 +2213,7 @@ export function TranskripView({ data, token }: { data: unknown; token?: string }
       ) : (
         <DataView data={rows} />
       )}
+      <IpkSimulator token={token} transkripRows={rows} />
     </div>
   )
 }

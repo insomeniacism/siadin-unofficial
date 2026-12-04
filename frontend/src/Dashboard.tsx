@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   CalendarCheck,
@@ -14,14 +14,21 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import { DataView } from '@/components/DataView'
-import { ApiDocsView } from '@/components/api-docs-view'
 import { AppFooter } from '@/components/app-footer'
 import { AppSidebar, type MiniProfileData } from '@/components/app-sidebar'
 import { findNavItem } from '@/components/nav-config'
-import { KulinoView } from '@/components/kulino-view'
-import { OverviewView } from '@/components/overview-view'
 import { type DashboardSummary } from '@/components/section-cards'
 import { SiteHeader } from '@/components/site-header'
+
+const ApiDocsView = lazy(() =>
+  import('@/components/api-docs-view').then((m) => ({ default: m.ApiDocsView }))
+)
+const KulinoView = lazy(() =>
+  import('@/components/kulino-view').then((m) => ({ default: m.KulinoView }))
+)
+const OverviewView = lazy(() =>
+  import('@/components/overview-view').then((m) => ({ default: m.OverviewView }))
+)
 import { clearApiCache, getCachedJson, getJson } from './api'
 import {
   GrafikView,
@@ -306,6 +313,17 @@ const MOBILE_NAV = [
   { value: 'profile', label: 'Profil', icon: UserCircle },
 ] as const
 
+function tabToUrl(tab: string): string {
+  if (!tab || tab === 'overview') return '/'
+  if (tab === 'api-docs') return '/docs'
+  return `/?tab=${encodeURIComponent(tab)}`
+}
+
+function urlToTab(): string {
+  if (window.location.pathname === '/docs') return 'api-docs'
+  return new URLSearchParams(window.location.search).get('tab') || 'overview'
+}
+
 export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
   const [activeTab, setActiveTab] = useState<string>(initialTab)
   const [prevTab, setPrevTab] = useState<string>('overview')
@@ -317,10 +335,24 @@ export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
       if (next === 'api-docs' && activeTab !== 'api-docs') {
         setPrevTab(activeTab)
       }
+      if (next !== activeTab) {
+        const nextUrl = tabToUrl(next)
+        if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+          window.history.pushState({ tab: next }, '', nextUrl)
+        }
+      }
       setActiveTab(next)
     },
     [activeTab]
   )
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveTab(urlToTab())
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
 
   const openKulinoCourse = useCallback(
     (kdmk?: string) => {
@@ -385,7 +417,18 @@ export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
   if (activeTab === 'api-docs') {
     return (
       <>
-        <ApiDocsView token={token} onBack={() => setActiveTab(prevTab)} />
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+              Memuat dokumentasi API...
+            </div>
+          }
+        >
+          <ApiDocsView
+            token={token}
+            onBack={() => navigateTab(prevTab === 'api-docs' ? 'overview' : prevTab)}
+          />
+        </Suspense>
         <Toaster />
       </>
     )
@@ -409,23 +452,27 @@ export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
         />
         <main className="@container/main flex flex-1 flex-col gap-6 p-4 lg:p-6">
           {activeTab === 'overview' ? (
-            <OverviewView
-              token={token}
-              refreshKey={refreshKey}
-              mini={mini}
-              summary={summary}
-              summaryLoading={summaryLoading}
-              onNavigate={navigateTab}
-              onOpenKulinoCourse={openKulinoCourse}
-            />
+            <Suspense fallback={<TabSkeleton tab="overview" />}>
+              <OverviewView
+                token={token}
+                refreshKey={refreshKey}
+                mini={mini}
+                summary={summary}
+                summaryLoading={summaryLoading}
+                onNavigate={navigateTab}
+                onOpenKulinoCourse={openKulinoCourse}
+              />
+            </Suspense>
           ) : activeTab === 'kulino' ? (
-            <KulinoView
-              defaultUsername={mini?.nim}
-              refreshKey={refreshKey}
-              siadinToken={token}
-              initialCourseCode={kulinoTargetCode}
-              onConsumeInitialCourse={() => setKulinoTargetCode(null)}
-            />
+            <Suspense fallback={<TabSkeleton tab="kulino" />}>
+              <KulinoView
+                defaultUsername={mini?.nim}
+                refreshKey={refreshKey}
+                siadinToken={token}
+                initialCourseCode={kulinoTargetCode}
+                onConsumeInitialCourse={() => setKulinoTargetCode(null)}
+              />
+            </Suspense>
           ) : (
             <TabContent
               path={`/${activeTab}`}
