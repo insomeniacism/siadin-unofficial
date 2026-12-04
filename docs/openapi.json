@@ -689,6 +689,83 @@
         },
         "responses": { "200": { "description": "Balasan terkirim", "content": { "application/json": { "schema": { "type": "object" } } } } }
       }
+    },
+    "/api/kulino/forum-new": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Buat topik diskusi baru di forum",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["forumid", "subject", "message"],
+                "properties": {
+                  "forumid": { "type": "integer" },
+                  "subject": { "type": "string" },
+                  "message": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Topik dibuat", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/groups": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Daftar grup kelas mahasiswa di course Kulino",
+        "parameters": [
+          { "name": "courseid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Grup mahasiswa", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/grades": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Rekap nilai mahasiswa di satu course Kulino",
+        "parameters": [
+          { "name": "courseid", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Grade items", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/notifications": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Notifikasi popup Kulino mahasiswa",
+        "responses": { "200": { "description": "Daftar notifikasi", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/assign-submit-text": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Kumpulkan jawaban teks online untuk tugas Kulino",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["assignid", "text"],
+                "properties": {
+                  "assignid": { "type": "integer" },
+                  "text": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Jawaban teks tersimpan", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
     }
   }
 }

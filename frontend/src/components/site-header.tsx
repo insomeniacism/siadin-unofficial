@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/sheet'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { getIsDark, toggleThemeWithTransition } from '@/lib/theme'
 import { NAV_GROUPS } from './nav-config'
 
 type SiteHeaderProps = {
@@ -37,9 +38,7 @@ export function SiteHeader({
   onRefresh,
   onSelectTab,
 }: SiteHeaderProps) {
-  const [dark, setDark] = useState(() =>
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  )
+  const [dark, setDark] = useState(getIsDark)
   const [jumpOpen, setJumpOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -66,11 +65,8 @@ export function SiteHeader({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onSelectTab])
 
-  function toggleTheme() {
-    const next = !dark
-    setDark(next)
-    document.documentElement.classList.toggle('dark', next)
-    localStorage.setItem('siadin_theme', next ? 'dark' : 'light')
+  function toggleTheme(e: React.MouseEvent<HTMLButtonElement>) {
+    toggleThemeWithTransition(e, setDark)
   }
 
   const allItems = useMemo(() => {
@@ -165,8 +161,14 @@ export function SiteHeader({
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Ubah tema">
-                {dark ? <Sun /> : <Moon />}
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleTheme}
+                aria-label="Ubah tema"
+                className="transition-transform duration-300 active:scale-90"
+              >
+                {dark ? <Sun className="transition-transform duration-300" /> : <Moon className="transition-transform duration-300" />}
               </Button>
             </TooltipTrigger>
             <TooltipContent>{dark ? 'Mode Terang' : 'Mode Gelap'}</TooltipContent>

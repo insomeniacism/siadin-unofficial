@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"siadin-api/docs"
 	"siadin-api/kulino"
 	"siadin-api/siadin"
 )
@@ -247,6 +248,78 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 			"subject": body.Subject,
 			"message": body.Message,
 		})
+	case "/kulino/forum-new":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var body struct {
+			ForumID int    `json:"forumid"`
+			Subject string `json:"subject"`
+			Message string `json:"message"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		if body.ForumID <= 0 || strings.TrimSpace(body.Subject) == "" || strings.TrimSpace(body.Message) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "forumid, subject, and message are required"})
+			return
+		}
+		handleKulinoWS(w, r, "mod_forum_add_discussion", map[string]string{
+			"forumid": strconv.Itoa(body.ForumID),
+			"subject": body.Subject,
+			"message": body.Message,
+		})
+	case "/kulino/groups":
+		courseID := r.URL.Query().Get("courseid")
+		if courseID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "courseid is required"})
+			return
+		}
+		handleKulinoWithUID(w, r, "core_group_get_course_user_groups", func(uid string) map[string]string {
+			return map[string]string{"courseid": courseID, "userid": uid}
+		})
+	case "/kulino/grades":
+		courseID := r.URL.Query().Get("courseid")
+		if courseID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "courseid is required"})
+			return
+		}
+		handleKulinoWithUID(w, r, "gradereport_user_get_grade_items", func(uid string) map[string]string {
+			return map[string]string{"courseid": courseID, "userid": uid}
+		})
+	case "/kulino/notifications":
+		handleKulinoWithUID(w, r, "message_popup_get_popup_notifications", func(uid string) map[string]string {
+			return map[string]string{"useridto": uid, "limit": "20"}
+		})
+	case "/kulino/assign-submit-text":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		token := getKulinoToken(r)
+		if token == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+			return
+		}
+		var body struct {
+			AssignID int    `json:"assignid"`
+			Text     string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		if body.AssignID <= 0 || strings.TrimSpace(body.Text) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "assignid and text are required"})
+			return
+		}
+		if err := kulino.NewClient(token).SaveOnlineTextSubmission(r.Context(), body.AssignID, body.Text); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": true})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	}
@@ -311,7 +384,7 @@ func handleKulinoLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"data": res})
 }
 
-func handleKulinoCourses(w http.ResponseWriter, r *http.Request) {
+func handleKulinoWithUID(w http.ResponseWriter, r *http.Request, wsFn string, buildParams func(uid string) map[string]string) {
 	token := getKulinoToken(r)
 	if token == "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
@@ -329,12 +402,18 @@ func handleKulinoCourses(w http.ResponseWriter, r *http.Request) {
 			uid = strconv.Itoa(int(v))
 		}
 	}
-	data, err := c.Call(r.Context(), "core_enrol_get_users_courses", map[string]string{"userid": uid})
+	data, err := c.Call(r.Context(), wsFn, buildParams(uid))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"data": data})
+}
+
+func handleKulinoCourses(w http.ResponseWriter, r *http.Request) {
+	handleKulinoWithUID(w, r, "core_enrol_get_users_courses", func(uid string) map[string]string {
+		return map[string]string{"userid": uid}
+	})
 }
 
 func handleKulinoWS(w http.ResponseWriter, r *http.Request, wsFn string, params map[string]string) {
@@ -502,4 +581,49 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 func getClient(r *http.Request) *siadin.Client {
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	return siadin.NewClient(token)
+}
+
+func handleOpenAPISpec(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	w.Write(docs.OpenAPISpec)
+}
+
+func handleScalarDocs(w http.ResponseWriter, r *http.Request) {
+	darkMode := "false"
+	if r.URL.Query().Get("theme") == "dark" {
+		darkMode = "true"
+	}
+
+	page := `<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SiAdin+ API Documentation</title>
+    <style>
+      html, body { margin: 0; padding: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+    <script>
+      Scalar.createApiReference('#app', {
+        url: '/api/openapi.json',
+        theme: 'bluePlanet',
+        darkMode: ` + darkMode + `,
+        defaultHttpClient: {
+          targetKey: 'js',
+          clientKey: 'fetch'
+        }
+      })
+    </script>
+  </body>
+</html>`
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(page))
 }

@@ -3,6 +3,8 @@ import { toast } from 'sonner'
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
+  Bell,
   BookOpen,
   CalendarClock,
   CheckCircle2,
@@ -11,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Filter,
   FolderOpen,
   GraduationCap,
   HelpCircle,
@@ -18,7 +21,9 @@ import {
   Link2,
   Link2Off,
   Loader2,
+  Lock,
   MessageSquare,
+  Plus,
   Search,
   Sparkles,
   Upload,
@@ -44,15 +49,34 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   clearApiCache,
+  getJson,
   kulinoFetchFileBlob,
   kulinoGet,
   kulinoLogin,
   kulinoPost,
   kulinoSubmitAssign,
 } from '@/api'
+import {
+  belongsToOtherClass,
+  buildCourseTree,
+  cleanCourseTitle,
+  matchSiadinKrs,
+  stripHtmlCompact,
+  type KulinoContentItem,
+  type KulinoModule,
+  type KulinoSection,
+} from '@/lib/kulino-utils'
 
 type KulinoCourse = {
   id: number
@@ -65,34 +89,22 @@ type KulinoCourse = {
 type KulinoEvent = {
   id: number
   name: string
+  activityname?: string
   timesort?: number
   url?: string
   course?: { id: number; fullname: string; shortname: string }
   action?: { name?: string; url?: string }
 }
 
-type KulinoContentItem = {
-  type?: string
-  filename?: string
-  filesize?: number
-  fileurl?: string
-  mimetype?: string
-}
-
-type KulinoModule = {
+type KulinoNotification = {
   id: number
-  instance?: number
-  name: string
-  modname: string
-  url?: string
-  description?: string
-  contents?: KulinoContentItem[]
-}
-
-type KulinoSection = {
-  id: number
-  name: string
-  modules?: KulinoModule[]
+  subject?: string
+  shortenedsubject?: string
+  text?: string
+  fullmessage?: string
+  timecreated?: number
+  read?: boolean
+  contexturl?: string
 }
 
 type KulinoAssignment = {
@@ -112,6 +124,7 @@ type KulinoAssignStatus = {
       plugins?: {
         type?: string
         fileareas?: { files?: KulinoContentItem[] }[]
+        editorfields?: { text?: string }[]
       }[]
     }
     graded?: boolean
@@ -139,7 +152,22 @@ type KulinoForumPost = {
   author?: { fullname?: string }
 }
 
-function formatUnix(ts?: number): string {
+type KulinoGradeItem = {
+  id: number
+  cmid?: number
+  itemname?: string | null
+  itemtype?: string
+  itemmodule?: string | null
+  graderaw?: number | null
+  gradeformatted?: string
+  rangeformatted?: string
+  percentageformatted?: string
+  feedback?: string
+  gradedatesubmitted?: number | null
+  gradedategraded?: number | null
+}
+
+function formatUnix(ts?: number | null): string {
   if (!ts) return '—'
   return new Date(ts * 1000).toLocaleString('id-ID', {
     weekday: 'short',
@@ -206,9 +234,15 @@ function moduleMeta(modname: string): { label: string; icon: typeof FileText } {
 export function KulinoView({
   defaultUsername,
   refreshKey,
+  siadinToken,
+  initialCourseCode,
+  onConsumeInitialCourse,
 }: {
   defaultUsername?: string
   refreshKey: number
+  siadinToken?: string
+  initialCourseCode?: string | null
+  onConsumeInitialCourse?: () => void
 }) {
   const [token, setToken] = useState(() => localStorage.getItem('kulino_token') ?? '')
   const [userId, setUserId] = useState(() => localStorage.getItem('kulino_userid') ?? '')
@@ -219,15 +253,20 @@ export function KulinoView({
 
   const [courses, setCourses] = useState<KulinoCourse[]>([])
   const [events, setEvents] = useState<KulinoEvent[]>([])
+  const [notifications, setNotifications] = useState<KulinoNotification[]>([])
+  const [siadinKrs, setSiadinKrs] = useState<Record<string, unknown>[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   const [search, setSearch] = useState('')
+  const [showAllClasses, setShowAllClasses] = useState(false)
   const [selectedCourse, setSelectedCourse] = useState<KulinoCourse | null>(null)
-  const [courseTab, setCourseTab] = useState<'materi' | 'tugas' | 'forum' | 'lainnya'>('materi')
+  const [courseTab, setCourseTab] = useState<'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya'>('materi')
   const [selectedSectionId, setSelectedSectionId] = useState<number | 'all'>('all')
   const [courseSections, setCourseSections] = useState<Record<number, KulinoSection[]>>({})
   const [courseAssigns, setCourseAssigns] = useState<Record<number, KulinoAssignment[]>>({})
+  const [courseGroups, setCourseGroups] = useState<Record<number, string[]>>({})
+  const [courseGrades, setCourseGrades] = useState<Record<number, KulinoGradeItem[]>>({})
   const [loadingCourseId, setLoadingCourseId] = useState<number | null>(null)
 
   // In-app drawer state for previewing files, assignments, pages, forums
@@ -238,7 +277,9 @@ export function KulinoView({
 
   const [assignDetail, setAssignDetail] = useState<KulinoAssignment | null>(null)
   const [assignStatus, setAssignStatus] = useState<KulinoAssignStatus | null>(null)
+  const [assignMode, setAssignMode] = useState<'file' | 'text'>('file')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [onlineText, setOnlineText] = useState('')
   const [submittingAssign, setSubmittingAssign] = useState(false)
 
   const [forumPosts, setForumPosts] = useState<KulinoDiscussion[]>([])
@@ -247,6 +288,10 @@ export function KulinoView({
   const [loadingReplies, setLoadingReplies] = useState(false)
   const [replyText, setReplyText] = useState('')
   const [sendingReply, setSendingReply] = useState(false)
+  const [showNewTopic, setShowNewTopic] = useState(false)
+  const [newTopicSubject, setNewTopicSubject] = useState('')
+  const [newTopicMessage, setNewTopicMessage] = useState('')
+  const [creatingTopic, setCreatingTopic] = useState(false)
 
   useEffect(() => {
     if (defaultUsername && !username) {
@@ -266,18 +311,32 @@ export function KulinoView({
     setError('')
     try {
       const uidParam = userId ? `?userid=${encodeURIComponent(userId)}` : ''
-      const [cRes, eRes] = await Promise.all([
+      const [cRes, eRes, nRes, krsRes] = await Promise.all([
         kulinoGet<{ data: KulinoCourse[] }>(`/kulino/courses${uidParam}`, token),
         kulinoGet<{ data: { events?: KulinoEvent[] } }>('/kulino/events', token),
+        kulinoGet<{ data: { notifications?: KulinoNotification[] } }>(
+          `/kulino/notifications${uidParam}`,
+          token
+        ).catch(() => ({ data: { notifications: [] } })),
+        siadinToken
+          ? getJson<{ data?: { krs?: Record<string, unknown>[] } }>('/krs', siadinToken).catch(
+              () => null
+            )
+          : Promise.resolve(null),
       ])
       setCourses(Array.isArray(cRes.data) ? cRes.data : [])
       setEvents(Array.isArray(eRes.data?.events) ? eRes.data.events : [])
+      setNotifications(Array.isArray(nRes.data?.notifications) ? nRes.data.notifications : [])
+      const krsList = krsRes?.data?.krs
+      if (Array.isArray(krsList)) {
+        setSiadinKrs(krsList)
+      }
     } catch (err) {
       setError((err as Error).message)
     } finally {
       setLoading(false)
     }
-  }, [token, userId])
+  }, [token, userId, siadinToken])
 
   useEffect(() => {
     if (token) {
@@ -310,41 +369,82 @@ export function KulinoView({
     setUserId('')
     setCourses([])
     setEvents([])
+    setNotifications([])
     setCourseSections({})
+    setCourseGroups({})
+    setCourseGrades({})
     setSelectedCourse(null)
     toast.success('Koneksi Kulino diputuskan')
   }
 
-  async function openCourseWorkspace(
-    course: KulinoCourse,
-    initialTab: 'materi' | 'tugas' | 'forum' | 'lainnya' = 'materi'
-  ) {
-    setSelectedCourse(course)
-    setCourseTab(initialTab)
-    setSelectedSectionId('all')
-    if (courseSections[course.id]) return
+  const openCourseWorkspace = useCallback(
+    async (
+      course: KulinoCourse,
+      initialTab: 'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya' = 'materi'
+    ) => {
+      setSelectedCourse(course)
+      setCourseTab(initialTab)
+      setSelectedSectionId('all')
+      if (courseSections[course.id]) return
 
-    setLoadingCourseId(course.id)
-    try {
-      const [secRes, assignRes] = await Promise.all([
-        kulinoGet<{ data: KulinoSection[] }>(`/kulino/course-contents?courseid=${course.id}`, token),
-        kulinoGet<{ data: { courses?: { assignments?: KulinoAssignment[] }[] } }>(
-          `/kulino/assign?courseid=${course.id}`,
-          token
-        ).catch(() => ({ data: { courses: [] } })),
-      ])
-      setCourseSections((prev) => ({
-        ...prev,
-        [course.id]: Array.isArray(secRes.data) ? secRes.data : [],
-      }))
-      const assigns = assignRes.data?.courses?.[0]?.assignments ?? []
-      setCourseAssigns((prev) => ({ ...prev, [course.id]: assigns }))
-    } catch (err) {
-      toast.error((err as Error).message || 'Gagal memuat materi kelas')
-    } finally {
-      setLoadingCourseId(null)
+      setLoadingCourseId(course.id)
+      const uidQuery = userId ? `&userid=${encodeURIComponent(userId)}` : ''
+      try {
+        const [secRes, assignRes, groupRes, gradeRes] = await Promise.all([
+          kulinoGet<{ data: KulinoSection[] }>(
+            `/kulino/course-contents?courseid=${course.id}`,
+            token
+          ),
+          kulinoGet<{ data: { courses?: { assignments?: KulinoAssignment[] }[] } }>(
+            `/kulino/assign?courseid=${course.id}`,
+            token
+          ).catch(() => ({ data: { courses: [] } })),
+          kulinoGet<{ data: { groups?: { name?: string }[] } }>(
+            `/kulino/groups?courseid=${course.id}${uidQuery}`,
+            token
+          ).catch(() => ({ data: { groups: [] } })),
+          kulinoGet<{ data: { usergrades?: { gradeitems?: KulinoGradeItem[] }[] } }>(
+            `/kulino/grades?courseid=${course.id}${uidQuery}`,
+            token
+          ).catch(() => ({ data: { usergrades: [] } })),
+        ])
+        setCourseSections((prev) => ({
+          ...prev,
+          [course.id]: Array.isArray(secRes.data) ? secRes.data : [],
+        }))
+        const assigns = assignRes.data?.courses?.[0]?.assignments ?? []
+        setCourseAssigns((prev) => ({ ...prev, [course.id]: assigns }))
+        const gNames = (groupRes.data?.groups ?? [])
+          .map((g) => g.name?.trim() ?? '')
+          .filter(Boolean)
+        setCourseGroups((prev) => ({ ...prev, [course.id]: gNames }))
+        const grades = gradeRes.data?.usergrades?.[0]?.gradeitems ?? []
+        setCourseGrades((prev) => ({ ...prev, [course.id]: grades }))
+      } catch (err) {
+        toast.error((err as Error).message || 'Gagal memuat materi kelas')
+      } finally {
+        setLoadingCourseId(null)
+      }
+    },
+    [courseSections, token, userId]
+  )
+
+  // Seamless deep-link from SiAdin WeeklySchedule / KRS directly into a Kulino course
+  useEffect(() => {
+    if (!initialCourseCode || courses.length === 0) return
+    const targetNorm = initialCourseCode.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const matched = courses.find((c) => {
+      const fullNorm = c.fullname.toUpperCase().replace(/[^A-Z0-9]/g, '')
+      const shortNorm = c.shortname.toUpperCase().replace(/[^A-Z0-9]/g, '')
+      return fullNorm.includes(targetNorm) || shortNorm.includes(targetNorm)
+    })
+    if (matched) {
+      openCourseWorkspace(matched, 'materi')
+    } else {
+      toast.info(`Kelas ${initialCourseCode} tidak ditemukan di Kulino`)
     }
-  }
+    onConsumeInitialCourse?.()
+  }, [initialCourseCode, courses, openCourseWorkspace, onConsumeInitialCourse])
 
   async function loadDiscussionReplies(discussionId: number) {
     setActiveDiscussionId(discussionId)
@@ -379,12 +479,45 @@ export function KulinoView({
       )
       toast.success('Balasan forum berhasil dikirim')
       setReplyText('')
-      clearApiCache(`kulino:${token}:/kulino/forum-posts?discussionid=${discussion.discussion ?? discussion.id}`)
+      clearApiCache(
+        `kulino:${token}:/kulino/forum-posts?discussionid=${discussion.discussion ?? discussion.id}`
+      )
       await loadDiscussionReplies(discussion.discussion ?? discussion.id)
     } catch (err) {
       toast.error((err as Error).message || 'Gagal mengirim balasan')
     } finally {
       setSendingReply(false)
+    }
+  }
+
+  async function handleCreateForumTopic(e: React.FormEvent) {
+    e.preventDefault()
+    if (!activeModule?.instance || !newTopicSubject.trim() || !newTopicMessage.trim()) return
+    setCreatingTopic(true)
+    try {
+      await kulinoPost(
+        '/kulino/forum-new',
+        {
+          forumid: activeModule.instance,
+          subject: newTopicSubject.trim(),
+          message: newTopicMessage.trim(),
+        },
+        token
+      )
+      toast.success('Topik diskusi baru berhasil dibuat')
+      setNewTopicSubject('')
+      setNewTopicMessage('')
+      setShowNewTopic(false)
+      clearApiCache(`kulino:${token}:/kulino/forum?forumid=${activeModule.instance}`)
+      const fRes = await kulinoGet<{ data: { discussions?: KulinoDiscussion[] } }>(
+        `/kulino/forum?forumid=${activeModule.instance}`,
+        token
+      )
+      setForumPosts(fRes.data?.discussions ?? [])
+    } catch (err) {
+      toast.error((err as Error).message || 'Gagal membuat topik baru')
+    } finally {
+      setCreatingTopic(false)
     }
   }
 
@@ -413,11 +546,16 @@ export function KulinoView({
     setPreviewMime('')
     setAssignDetail(null)
     setAssignStatus(null)
+    setAssignMode('file')
     setUploadFile(null)
+    setOnlineText('')
     setForumPosts([])
     setActiveDiscussionId(null)
     setDiscussionReplies([])
     setReplyText('')
+    setShowNewTopic(false)
+    setNewTopicSubject('')
+    setNewTopicMessage('')
 
     if (mod.modname === 'resource' || mod.modname === 'folder' || mod.modname === 'page') {
       const firstFile = mod.contents?.[0]
@@ -429,9 +567,9 @@ export function KulinoView({
         try {
           const blob = await kulinoFetchFileBlob(firstFile.fileurl, token)
           setPreviewUrl(URL.createObjectURL(blob))
-          setPreviewMime(firstFile.mimetype || blob.type)
+          setPreviewMime(firstFile.mimetype)
         } catch {
-          // User can still download directly
+          // fallback to download button below
         } finally {
           setLoadingModuleDetail(false)
         }
@@ -440,23 +578,23 @@ export function KulinoView({
     }
 
     if (mod.modname === 'assign' && selectedCourse) {
-      const assigns = courseAssigns[selectedCourse.id] ?? []
-      const found = assigns.find((a) => a.cmid === mod.id || a.id === mod.instance) ?? null
-      setAssignDetail(found)
-      const assignId = found?.id ?? mod.instance
-      if (assignId) {
-        setLoadingModuleDetail(true)
-        try {
-          const st = await kulinoGet<{ data: KulinoAssignStatus }>(
-            `/kulino/assign-status?assignid=${assignId}`,
-            token
-          )
-          setAssignStatus(st.data ?? null)
-        } catch {
-          // Ignore if status unavailable
-        } finally {
-          setLoadingModuleDetail(false)
-        }
+      const matched = (courseAssigns[selectedCourse.id] ?? []).find(
+        (a) => a.cmid === mod.id || a.id === mod.instance
+      )
+      setAssignDetail(matched ?? null)
+      const aid = matched?.id ?? mod.instance
+      if (!aid) return
+      setLoadingModuleDetail(true)
+      try {
+        const res = await kulinoGet<{ data: KulinoAssignStatus }>(
+          `/kulino/assign-status?assignid=${aid}`,
+          token
+        )
+        setAssignStatus(res.data ?? null)
+      } catch (err) {
+        toast.error((err as Error).message)
+      } finally {
+        setLoadingModuleDetail(false)
       }
       return
     }
@@ -468,9 +606,9 @@ export function KulinoView({
           `/kulino/forum?forumid=${mod.instance}`,
           token
         )
-        setForumPosts(Array.isArray(res.data?.discussions) ? res.data.discussions : [])
-      } catch {
-        setForumPosts([])
+        setForumPosts(res.data?.discussions ?? [])
+      } catch (err) {
+        toast.error((err as Error).message)
       } finally {
         setLoadingModuleDetail(false)
       }
@@ -478,83 +616,127 @@ export function KulinoView({
   }
 
   async function handleAssignSubmit(submitFinal: boolean) {
-    const assignId = assignDetail?.id ?? activeModule?.instance
-    if (!assignId || !uploadFile) return
+    const aid = assignDetail?.id ?? activeModule?.instance
+    if (!aid) return
+
+    if (assignMode === 'text') {
+      if (!onlineText.trim()) return
+      setSubmittingAssign(true)
+      try {
+        await kulinoPost('/kulino/assign-submit-text', { assignid: aid, text: onlineText.trim() }, token)
+        toast.success('Jawaban teks tugas berhasil disimpan')
+        clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${aid}`)
+        const res = await kulinoGet<{ data: KulinoAssignStatus }>(
+          `/kulino/assign-status?assignid=${aid}`,
+          token
+        )
+        setAssignStatus(res.data ?? null)
+        setOnlineText('')
+      } catch (err) {
+        toast.error((err as Error).message)
+      } finally {
+        setSubmittingAssign(false)
+      }
+      return
+    }
+
+    if (!uploadFile) return
     setSubmittingAssign(true)
     try {
-      await kulinoSubmitAssign(assignId, uploadFile, submitFinal, token)
-      clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${assignId}`)
-      toast.success(submitFinal ? 'Tugas berhasil dikumpulkan' : 'Draft tugas disimpan')
-      setUploadFile(null)
-      const st = await kulinoGet<{ data: KulinoAssignStatus }>(
-        `/kulino/assign-status?assignid=${assignId}`,
+      await kulinoSubmitAssign(aid, uploadFile, submitFinal, token)
+      toast.success(submitFinal ? 'Tugas berhasil dikumpulkan' : 'Draft tugas berhasil disimpan')
+      clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${aid}`)
+      const res = await kulinoGet<{ data: KulinoAssignStatus }>(
+        `/kulino/assign-status?assignid=${aid}`,
         token
       )
-      setAssignStatus(st.data ?? null)
+      setAssignStatus(res.data ?? null)
+      setUploadFile(null)
     } catch (err) {
-      toast.error((err as Error).message || 'Gagal mengumpulkan tugas')
+      toast.error((err as Error).message)
     } finally {
       setSubmittingAssign(false)
     }
   }
 
+  const allMyGroups = useMemo(() => {
+    const set = new Set<string>()
+    for (const r of siadinKrs) {
+      if (r.klpk) set.add(String(r.klpk).trim())
+    }
+    for (const gList of Object.values(courseGroups)) {
+      for (const g of gList) set.add(g)
+    }
+    return Array.from(set)
+  }, [siadinKrs, courseGroups])
+
   const filteredCourses = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return courses
     return courses.filter(
-      (c) =>
-        c.fullname.toLowerCase().includes(q) ||
-        c.shortname.toLowerCase().includes(q)
+      (c) => c.fullname.toLowerCase().includes(q) || c.shortname.toLowerCase().includes(q)
     )
   }, [courses, search])
 
+  const visibleEvents = useMemo(() => {
+    if (showAllClasses || allMyGroups.length === 0) return events
+    return events.filter((ev) => !belongsToOtherClass(ev.name, allMyGroups))
+  }, [events, showAllClasses, allMyGroups])
+
+  const visibleNotifications = useMemo(() => {
+    if (showAllClasses || allMyGroups.length === 0) return notifications
+    return notifications.filter(
+      (n) => !belongsToOtherClass(n.subject || n.shortenedsubject || '', allMyGroups)
+    )
+  }, [notifications, showAllClasses, allMyGroups])
+
   const avgProgress = useMemo(() => {
-    const withPct = courses.filter((c) => typeof c.progress === 'number')
-    if (withPct.length === 0) return null
-    const sum = withPct.reduce((acc, c) => acc + Number(c.progress ?? 0), 0)
-    return Math.round(sum / withPct.length)
+    const list = courses.filter((c) => typeof c.progress === 'number')
+    if (list.length === 0) return null
+    return Math.round(list.reduce((acc, c) => acc + (c.progress ?? 0), 0) / list.length)
   }, [courses])
 
+  /* ---------- Not Connected State ---------- */
   if (!token) {
     return (
-      <div className="mx-auto flex w-full max-w-md flex-col gap-4 pt-6">
+      <div className="mx-auto flex w-full max-w-md flex-col gap-6 py-8">
         <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Laptop className="size-5 text-primary" />
-              <CardTitle>Hubungkan Kulino (LMS)</CardTitle>
+          <CardHeader className="text-center">
+            <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Laptop className="size-6" />
             </div>
+            <CardTitle>Hubungkan LMS Kulino</CardTitle>
             <CardDescription>
-              Mendukung login langsung Kulino maupun SSO SANTUN UDINUS secara otomatis untuk
-              mengakses kelas, materi, dan tugas.
+              Masuk dengan akun SiAdin/SANTUN untuk mengakses kelas, materi, tugas, nilai, dan
+              forum Kulino langsung di SiAdin+.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleConnect}>
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="kulino-user">NIM / Username</FieldLabel>
+                  <FieldLabel htmlFor="k-nim">NIM / Username</FieldLabel>
                   <Input
-                    id="kulino-user"
+                    id="k-nim"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Masukkan NIM"
+                    placeholder="Contoh: F12.2026.00243"
                     required
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="kulino-pass">Password</FieldLabel>
+                  <FieldLabel htmlFor="k-pass">Password</FieldLabel>
                   <Input
-                    id="kulino-pass"
+                    id="k-pass"
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan password"
+                    placeholder="Password akun Kulino / SANTUN"
                     required
                   />
                 </Field>
                 <Button type="submit" disabled={connecting} className="w-full">
-                  {connecting && <Loader2 className="animate-spin" data-icon="inline-start" />}
+                  {connecting && <Loader2 data-icon="inline-start" className="animate-spin" />}
                   {connecting ? 'Menghubungkan...' : 'Hubungkan Kulino'}
                 </Button>
               </FieldGroup>
@@ -567,24 +749,94 @@ export function KulinoView({
 
   /* ---------- Course Workspace (Master-Detail View) ---------- */
   if (selectedCourse) {
-    const sections = (courseSections[selectedCourse.id] ?? []).filter(
-      (s) => (s.modules?.length ?? 0) > 0
-    )
-    const visibleSections =
-      selectedSectionId === 'all'
-        ? sections
-        : sections.filter((s) => s.id === selectedSectionId)
+    const rawSections = courseSections[selectedCourse.id] ?? []
+    const krsInfo = matchSiadinKrs(selectedCourse, siadinKrs)
+    const activeGroups = [
+      ...(courseGroups[selectedCourse.id] ?? []),
+      ...(krsInfo?.klpk ? [krsInfo.klpk] : []),
+    ]
+    const { topics, hiddenCount } = buildCourseTree(rawSections, activeGroups, showAllClasses)
+    const visibleTopics =
+      selectedSectionId === 'all' ? topics : topics.filter((t) => t.id === selectedSectionId)
     const isCourseLoading = loadingCourseId === selectedCourse.id
+    const cleaned = cleanCourseTitle(selectedCourse.fullname)
     const pct =
-      typeof selectedCourse.progress === 'number'
-        ? Math.round(selectedCourse.progress)
-        : null
+      typeof selectedCourse.progress === 'number' ? Math.round(selectedCourse.progress) : null
+
+    const allMods = topics.flatMap((t) => [
+      ...t.modules.map((m) => ({ ...m, sectionName: t.name })),
+      ...t.subsections.flatMap((sub) =>
+        sub.modules.map((m) => ({ ...m, sectionName: `${t.name} · ${sub.name}` }))
+      ),
+    ])
+    const assignMods = allMods.filter((m) => m.modname === 'assign')
+    const forumMods = allMods.filter((m) => m.modname === 'forum')
+    const otherMods = allMods.filter((m) => m.modname === 'quiz' || m.modname === 'url')
+    const assignsMap = new Map(
+      (courseAssigns[selectedCourse.id] ?? []).map((a) => [a.cmid, a])
+    )
+    const gradesList = (courseGrades[selectedCourse.id] ?? []).filter(
+      (g) => g.itemname && g.itemtype !== 'course'
+    )
+    const gradeByCmid = new Map(
+      gradesList.filter((g) => g.cmid).map((g) => [g.cmid as number, g])
+    )
+    const courseTotalGrade = (courseGrades[selectedCourse.id] ?? []).find(
+      (g) => g.itemtype === 'course'
+    )
 
     const subStatus = assignStatus?.lastattempt?.submission?.status
     const submittedFiles =
       assignStatus?.lastattempt?.submission?.plugins?.flatMap(
         (p) => p.fileareas?.flatMap((f) => f.files ?? []) ?? []
       ) ?? []
+
+    const renderModuleRow = (mod: KulinoModule) => {
+      const meta = moduleMeta(mod.modname)
+      const Icon = meta.icon
+      const isExternalOnly = mod.modname === 'quiz' || mod.modname === 'url'
+      const isLocked = mod.uservisible === false
+
+      return (
+        <div
+          key={mod.id}
+          className="flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <Icon className="size-4" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-sm font-medium">{mod.name}</span>
+                {isLocked && (
+                  <Badge variant="outline" className="text-[10px]">
+                    <Lock className="mr-1 size-3" />
+                    Terkunci / Kelas Lain
+                  </Badge>
+                )}
+              </div>
+              <span className="text-xs text-muted-foreground">{meta.label}</span>
+            </div>
+          </div>
+          {isExternalOnly ? (
+            mod.url && (
+              <Button variant="outline" size="sm" asChild>
+                <a href={mod.url} target="_blank" rel="noreferrer">
+                  <ExternalLink data-icon="inline-start" />
+                  Buka di Kulino
+                </a>
+              </Button>
+            )
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => openModuleInApp(mod)}>
+              <Eye data-icon="inline-start" />
+              Lihat
+            </Button>
+          )}
+        </div>
+      )
+    }
 
     return (
       <div className="flex flex-col gap-6">
@@ -593,27 +845,57 @@ export function KulinoView({
             <ArrowLeft data-icon="inline-start" />
             Semua Kelas
           </Button>
-          <Button variant="outline" size="sm" asChild>
-            <a
-              href={`https://kulino.dinus.ac.id/course/view.php?id=${selectedCourse.id}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <ExternalLink data-icon="inline-start" />
-              Buka di Web Kulino
-            </a>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {(hiddenCount > 0 || showAllClasses) && (
+              <Button
+                variant={showAllClasses ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => setShowAllClasses((s) => !s)}
+              >
+                <Filter data-icon="inline-start" />
+                {showAllClasses
+                  ? 'Tampilkan Semua (Aktif)'
+                  : `Khusus Kelasku (${hiddenCount} disembunyikan)`}
+              </Button>
+            )}
+            <Button variant="outline" size="sm" asChild>
+              <a
+                href={`https://kulino.dinus.ac.id/course/view.php?id=${selectedCourse.id}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink data-icon="inline-start" />
+                Buka di Web Kulino
+              </a>
+            </Button>
+          </div>
         </div>
 
         <Card className="bg-primary text-primary-foreground">
           <CardContent className="flex flex-col justify-between gap-4 pt-6 sm:flex-row sm:items-center">
-            <div className="flex flex-col gap-1.5">
-              <Badge variant="secondary" className="w-fit">
-                {selectedCourse.shortname}
-              </Badge>
-              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
-                {selectedCourse.fullname}
-              </h2>
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary" className="font-mono">
+                  {krsInfo?.kdmk || cleaned.code || selectedCourse.shortname}
+                </Badge>
+                {activeGroups[0] && (
+                  <Badge className="border border-white/25 bg-white/15 font-mono text-white hover:bg-white/20">
+                    Kelompok {activeGroups[0]}
+                  </Badge>
+                )}
+                {krsInfo?.sks ? (
+                  <Badge className="border border-white/25 bg-white/15 text-white hover:bg-white/20">
+                    {krsInfo.sks} SKS
+                  </Badge>
+                ) : null}
+              </div>
+              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{cleaned.title}</h2>
+              {krsInfo && krsInfo.schedules.length > 0 && (
+                <p className="text-xs text-primary-foreground/80">
+                  {krsInfo.schedules.join(' · ')}
+                  {krsInfo.prsn_hadir !== null ? ` · Kehadiran ${krsInfo.prsn_hadir.toFixed(1)}%` : ''}
+                </p>
+              )}
             </div>
             {pct !== null && (
               <div className="flex flex-col items-start gap-1 rounded-lg bg-primary-foreground/10 px-4 py-3 sm:items-end">
@@ -632,261 +914,317 @@ export function KulinoView({
               <Skeleton className="h-32 w-full rounded-xl" />
             </div>
           </div>
-        ) : sections.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-              <FolderOpen className="size-6 text-muted-foreground" />
-              <p className="font-medium">Belum ada materi pada kelas ini</p>
-              <p className="text-sm text-muted-foreground">
-                Modul, tugas, dan file perkuliahan akan tampil di sini setelah diunggah dosen.
-              </p>
-            </CardContent>
-          </Card>
         ) : (
-          (() => {
-            const allMods = sections.flatMap((s) =>
-              (s.modules ?? []).map((m) => ({ ...m, sectionName: s.name }))
-            )
-            const assignMods = allMods.filter((m) => m.modname === 'assign')
-            const forumMods = allMods.filter((m) => m.modname === 'forum')
-            const otherMods = allMods.filter((m) => m.modname === 'quiz' || m.modname === 'url')
-            const assignsMap = new Map(
-              (courseAssigns[selectedCourse.id] ?? []).map((a) => [a.cmid, a])
-            )
+          <Tabs
+            value={courseTab}
+            onValueChange={(v) =>
+              setCourseTab(v as 'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya')
+            }
+          >
+            <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+              <TabsTrigger value="materi">Materi &amp; Topik ({topics.length})</TabsTrigger>
+              <TabsTrigger value="tugas">Tugas ({assignMods.length})</TabsTrigger>
+              <TabsTrigger value="forum">Forum ({forumMods.length})</TabsTrigger>
+              <TabsTrigger value="nilai">Nilai ({gradesList.length})</TabsTrigger>
+              <TabsTrigger value="lainnya">Kuis &amp; Link ({otherMods.length})</TabsTrigger>
+            </TabsList>
 
-            return (
-              <Tabs
-                value={courseTab}
-                onValueChange={(v) =>
-                  setCourseTab(v as 'materi' | 'tugas' | 'forum' | 'lainnya')
-                }
-              >
-                <TabsList className="flex flex-wrap">
-                  <TabsTrigger value="materi">Materi & Topik ({sections.length})</TabsTrigger>
-                  <TabsTrigger value="tugas">Tugas ({assignMods.length})</TabsTrigger>
-                  <TabsTrigger value="forum">Forum ({forumMods.length})</TabsTrigger>
-                  <TabsTrigger value="lainnya">Kuis & Link ({otherMods.length})</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="materi" className="mt-4">
-                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-                    <Card className="h-fit lg:col-span-1">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="text-sm">Daftar Topik</CardTitle>
-                        <CardDescription>{sections.length} topik tersedia</CardDescription>
-                      </CardHeader>
-                      <CardContent className="flex flex-col gap-1">
-                        <Button
-                          variant={selectedSectionId === 'all' ? 'secondary' : 'ghost'}
-                          size="sm"
-                          className="justify-between"
-                          onClick={() => setSelectedSectionId('all')}
-                        >
-                          <span className="truncate">Semua Topik</span>
-                          <Badge variant="outline">{sections.length}</Badge>
-                        </Button>
-                        <Separator className="my-1" />
-                        {sections.map((sec) => (
+            <TabsContent value="materi" className="mt-4">
+              {topics.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <FolderOpen className="size-6 text-muted-foreground" />
+                    <p className="font-medium">Belum ada materi untuk kelasmu di bagian ini</p>
+                    {hiddenCount > 0 && !showAllClasses && (
+                      <Button variant="outline" size="sm" onClick={() => setShowAllClasses(true)}>
+                        Tampilkan {hiddenCount} item yang terfilter
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
+                  <Card className="h-fit lg:col-span-1">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">Daftar Topik</CardTitle>
+                      <CardDescription>{topics.length} topik tersedia</CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-1">
+                      <Button
+                        variant={selectedSectionId === 'all' ? 'secondary' : 'ghost'}
+                        size="sm"
+                        className="justify-between"
+                        onClick={() => setSelectedSectionId('all')}
+                      >
+                        <span className="truncate">Semua Topik</span>
+                        <Badge variant="outline">{topics.length}</Badge>
+                      </Button>
+                      <Separator className="my-1" />
+                      {topics.map((topic) => {
+                        const count =
+                          topic.modules.length +
+                          topic.subsections.reduce((acc, s) => acc + s.modules.length, 0)
+                        return (
                           <Button
-                            key={sec.id}
-                            variant={selectedSectionId === sec.id ? 'secondary' : 'ghost'}
+                            key={topic.id}
+                            variant={selectedSectionId === topic.id ? 'secondary' : 'ghost'}
                             size="sm"
                             className="justify-between"
-                            onClick={() => setSelectedSectionId(sec.id)}
+                            onClick={() => setSelectedSectionId(topic.id)}
                           >
-                            <span className="truncate">{sec.name}</span>
-                            <span className="text-xs text-muted-foreground">
-                              {sec.modules?.length ?? 0}
-                            </span>
+                            <span className="truncate">{topic.name}</span>
+                            <span className="text-xs text-muted-foreground">{count}</span>
                           </Button>
-                        ))}
-                      </CardContent>
-                    </Card>
+                        )
+                      })}
+                    </CardContent>
+                  </Card>
 
-                    <div className="flex flex-col gap-4 lg:col-span-3">
-                      {visibleSections.map((sec) => (
-                        <Card key={sec.id}>
-                          <CardHeader className="pb-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <CardTitle className="text-base">{sec.name}</CardTitle>
-                              <Badge variant="outline">{sec.modules?.length ?? 0} item</Badge>
+                  <div className="flex flex-col gap-4 lg:col-span-3">
+                    {visibleTopics.map((topic) => (
+                      <Card key={topic.id}>
+                        <CardHeader className="pb-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <CardTitle className="text-base">{topic.name}</CardTitle>
+                            <Badge variant="outline">
+                              {topic.modules.length +
+                                topic.subsections.reduce((a, s) => a + s.modules.length, 0)}{' '}
+                              item
+                            </Badge>
+                          </div>
+                          {topic.summaryText && (
+                            <CardDescription className="whitespace-pre-wrap">
+                              {topic.summaryText}
+                            </CardDescription>
+                          )}
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-3">
+                          {topic.notes.map((note, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg border border-dashed bg-muted/35 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap"
+                            >
+                              {note}
                             </div>
-                          </CardHeader>
-                          <CardContent className="flex flex-col gap-2">
-                            {sec.modules?.map((mod) => {
-                              const meta = moduleMeta(mod.modname)
-                              const Icon = meta.icon
-                              const isExternalOnly = mod.modname === 'quiz' || mod.modname === 'url'
-                              return (
-                                <div
-                                  key={mod.id}
-                                  className="flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40"
-                                >
-                                  <div className="flex min-w-0 items-center gap-3">
-                                    <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                                      <Icon className="size-4" />
-                                    </div>
-                                    <div className="flex min-w-0 flex-col gap-0.5">
-                                      <span className="truncate text-sm font-medium">{mod.name}</span>
-                                      <span className="text-xs text-muted-foreground">{meta.label}</span>
-                                    </div>
-                                  </div>
-                                  {isExternalOnly ? (
-                                    mod.url && (
-                                      <Button variant="outline" size="sm" asChild>
-                                        <a href={mod.url} target="_blank" rel="noreferrer">
-                                          <ExternalLink data-icon="inline-start" />
-                                          Buka di Kulino
-                                        </a>
-                                      </Button>
-                                    )
-                                  ) : (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => openModuleInApp(mod)}
-                                    >
-                                      <Eye data-icon="inline-start" />
-                                      Lihat
-                                    </Button>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
+                          ))}
+
+                          {topic.modules.map((mod) => renderModuleRow(mod))}
+
+                          {topic.subsections.map((sub) => (
+                            <div
+                              key={sub.id}
+                              className="flex flex-col gap-2 rounded-xl border bg-muted/20 p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                  {sub.name}
+                                </span>
+                                <Badge variant="outline" className="text-[10px]">
+                                  {sub.modules.length}
+                                </Badge>
+                              </div>
+                              <div className="flex flex-col gap-2">
+                                {sub.modules.map((m) => renderModuleRow(m))}
+                              </div>
+                            </div>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    ))}
                   </div>
-                </TabsContent>
+                </div>
+              )}
+            </TabsContent>
 
-                <TabsContent value="tugas" className="mt-4">
-                  {assignMods.length === 0 ? (
-                    <Card className="border-dashed">
-                      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                        <ClipboardList className="size-6 text-muted-foreground" />
-                        <p className="font-medium">Belum ada tugas pada kelas ini</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {assignMods.map((mod) => {
-                        const detail = assignsMap.get(mod.id)
-                        return (
-                          <Card key={mod.id}>
-                            <CardHeader className="pb-2">
-                              <CardDescription>{mod.sectionName}</CardDescription>
-                              <CardTitle className="text-base">{mod.name}</CardTitle>
-                            </CardHeader>
-                            <CardContent className="flex items-center justify-between gap-2 pt-2">
-                              <span className="text-xs text-muted-foreground">
-                                {detail?.duedate
-                                  ? `Batas: ${formatUnix(detail.duedate)}`
-                                  : 'Tidak ada batas waktu'}
-                              </span>
-                              <Button size="sm" onClick={() => openModuleInApp(mod)}>
-                                <Eye data-icon="inline-start" />
-                                Buka & Kumpulkan
-                              </Button>
-                            </CardContent>
-                          </Card>
-                        )
-                      })}
-                    </div>
-                  )}
-                </TabsContent>
-
-                <TabsContent value="forum" className="mt-4">
-                  {forumMods.length === 0 ? (
-                    <Card className="border-dashed">
-                      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                        <MessageSquare className="size-6 text-muted-foreground" />
-                        <p className="font-medium">Belum ada forum diskusi pada kelas ini</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {forumMods.map((mod) => (
-                        <Card key={mod.id}>
-                          <CardHeader className="pb-2">
+            <TabsContent value="tugas" className="mt-4">
+              {assignMods.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <ClipboardList className="size-6 text-muted-foreground" />
+                    <p className="font-medium">Belum ada tugas untuk kelasmu di mata kuliah ini</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {assignMods.map((mod) => {
+                    const detail = assignsMap.get(mod.id)
+                    const grade = gradeByCmid.get(mod.id)
+                    return (
+                      <Card key={mod.id}>
+                        <CardHeader className="pb-2">
+                          <div className="flex items-start justify-between gap-2">
                             <CardDescription>{mod.sectionName}</CardDescription>
-                            <CardTitle className="text-base">{mod.name}</CardTitle>
-                          </CardHeader>
-                          <CardContent className="flex justify-end pt-2">
-                            <Button size="sm" variant="outline" onClick={() => openModuleInApp(mod)}>
-                              <MessageSquare data-icon="inline-start" />
-                              Buka Diskusi
-                            </Button>
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
-                  )}
-                </TabsContent>
+                            {grade?.gradeformatted && grade.gradeformatted !== '-' && (
+                              <Badge variant="secondary">Nilai: {htmlToPlainText(grade.gradeformatted)}</Badge>
+                            )}
+                          </div>
+                          <CardTitle className="text-base">{mod.name}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="flex items-center justify-between gap-2 pt-2">
+                          <span className="text-xs text-muted-foreground">
+                            {detail?.duedate
+                              ? `Batas: ${formatUnix(detail.duedate)}`
+                              : 'Tidak ada batas waktu'}
+                          </span>
+                          <Button size="sm" onClick={() => openModuleInApp(mod)}>
+                            <Eye data-icon="inline-start" />
+                            Buka &amp; Kumpulkan
+                          </Button>
+                        </CardContent>
+                      </Card>
+                    )
+                  })}
+                </div>
+              )}
+            </TabsContent>
 
-                <TabsContent value="lainnya" className="mt-4">
-                  {otherMods.length === 0 ? (
-                    <Card className="border-dashed">
-                      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                        <HelpCircle className="size-6 text-muted-foreground" />
-                        <p className="font-medium">Belum ada kuis atau tautan eksternal</p>
+            <TabsContent value="forum" className="mt-4">
+              {forumMods.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <MessageSquare className="size-6 text-muted-foreground" />
+                    <p className="font-medium">Belum ada forum diskusi pada kelas ini</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {forumMods.map((mod) => (
+                    <Card key={mod.id}>
+                      <CardHeader className="pb-2">
+                        <CardDescription>{mod.sectionName}</CardDescription>
+                        <CardTitle className="text-base">{mod.name}</CardTitle>
+                      </CardHeader>
+                      <CardContent className="flex justify-end pt-2">
+                        <Button size="sm" variant="outline" onClick={() => openModuleInApp(mod)}>
+                          <MessageSquare data-icon="inline-start" />
+                          Buka Diskusi
+                        </Button>
                       </CardContent>
                     </Card>
-                  ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {otherMods.map((mod) => {
-                        const meta = moduleMeta(mod.modname)
-                        return (
-                          <Card key={mod.id}>
-                            <CardHeader className="pb-2">
-                              <CardDescription>
-                                {meta.label} · {mod.sectionName}
-                              </CardDescription>
-                              <CardTitle className="text-base">{mod.name}</CardTitle>
-                            </CardHeader>
-                            <CardContent className="flex justify-end pt-2">
-                              {mod.url && (
-                                <Button size="sm" variant="outline" asChild>
-                                  <a href={mod.url} target="_blank" rel="noreferrer">
-                                    <ExternalLink data-icon="inline-start" />
-                                    Buka di Kulino
-                                  </a>
-                                </Button>
-                              )}
-                            </CardContent>
-                          </Card>
-                        )
-                      })}
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="nilai" className="mt-4">
+              {gradesList.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <Award className="size-6 text-muted-foreground" />
+                    <p className="font-medium">Belum ada item nilai di kelas ini</p>
+                    <p className="text-sm text-muted-foreground">
+                      Nilai tugas atau kuis yang dinilai dosen di Kulino akan tampil di sini.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <div>
+                      <CardTitle className="text-base">Rekap Nilai Kulino</CardTitle>
+                      <CardDescription>{gradesList.length} item penilaian</CardDescription>
                     </div>
-                  )}
-                </TabsContent>
-              </Tabs>
-            )
-          })()
+                    {courseTotalGrade?.gradeformatted && courseTotalGrade.gradeformatted !== '-' && (
+                      <Badge variant="secondary">
+                        Total: {htmlToPlainText(courseTotalGrade.gradeformatted)}
+                      </Badge>
+                    )}
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Item Penilaian</TableHead>
+                          <TableHead>Rentang</TableHead>
+                          <TableHead className="text-right">Nilai</TableHead>
+                          <TableHead className="text-right">Persentase</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {gradesList.map((g) => (
+                          <TableRow key={g.id}>
+                            <TableCell>
+                              <div className="flex flex-col gap-0.5">
+                                <span className="font-medium">{htmlToPlainText(g.itemname ?? '')}</span>
+                                {g.feedback && (
+                                  <span className="text-xs text-muted-foreground">
+                                    Catatan: {stripHtmlCompact(g.feedback)}
+                                  </span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {htmlToPlainText(g.rangeformatted || '—')}
+                            </TableCell>
+                            <TableCell className="text-right font-medium tabular-nums">
+                              {htmlToPlainText(g.gradeformatted || '—')}
+                            </TableCell>
+                            <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                              {htmlToPlainText(g.percentageformatted || '—')}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+            </TabsContent>
+
+            <TabsContent value="lainnya" className="mt-4">
+              {otherMods.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <HelpCircle className="size-6 text-muted-foreground" />
+                    <p className="font-medium">Belum ada kuis atau tautan eksternal</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {otherMods.map((mod) => {
+                    const meta = moduleMeta(mod.modname)
+                    return (
+                      <Card key={mod.id}>
+                        <CardHeader className="pb-2">
+                          <CardDescription>
+                            {meta.label} · {mod.sectionName}
+                          </CardDescription>
+                          <CardTitle className="text-base">{mod.name}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="flex justify-end pt-2">
+                          {mod.url && (
+                            <Button size="sm" variant="outline" asChild>
+                              <a href={mod.url} target="_blank" rel="noreferrer">
+                                <ExternalLink data-icon="inline-start" />
+                                Buka di Kulino
+                              </a>
+                            </Button>
+                          )}
+                        </CardContent>
+                      </Card>
+                    )
+                  })}
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
         )}
 
+        {/* In-App Activity Drawer */}
         <Sheet open={Boolean(activeModule)} onOpenChange={(open) => !open && setActiveModule(null)}>
           <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
             <SheetHeader>
               <SheetTitle>{activeModule?.name ?? 'Detail Aktivitas'}</SheetTitle>
               <SheetDescription>
                 {activeModule ? moduleMeta(activeModule.modname).label : ''} ·{' '}
-                {selectedCourse.shortname}
+                {cleaned.title}
               </SheetDescription>
             </SheetHeader>
 
-            <div className="flex flex-col gap-4 p-4">
-              {activeModule?.description && (
-                <Card>
-                  <CardContent className="py-4 text-sm text-muted-foreground">
-                    {htmlToPlainText(activeModule.description)}
-                  </CardContent>
-                </Card>
-              )}
-
+            <div className="mt-6 flex flex-col gap-5">
               {loadingModuleDetail && <Skeleton className="h-48 w-full rounded-lg" />}
 
-              {/* File / Resource Preview & Download */}
+              {/* Resource / Folder / Page Preview & Download */}
               {(activeModule?.modname === 'resource' ||
                 activeModule?.modname === 'folder' ||
                 activeModule?.modname === 'page') && (
@@ -946,7 +1284,7 @@ export function KulinoView({
                           </CardDescription>
                         ) : null}
                       </CardHeader>
-                      <CardContent className="text-sm text-muted-foreground">
+                      <CardContent className="whitespace-pre-wrap text-sm text-muted-foreground">
                         {htmlToPlainText(assignDetail.intro)}
                       </CardContent>
                     </Card>
@@ -1020,19 +1358,74 @@ export function KulinoView({
 
                       <Separator />
 
-                      <FieldGroup>
-                        <Field>
-                          <FieldLabel htmlFor="assign-file">Upload File Tugas</FieldLabel>
-                          <Input
-                            id="assign-file"
-                            type="file"
-                            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                          />
-                        </Field>
-                        <div className="flex flex-wrap gap-2">
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={assignMode === 'file' ? 'secondary' : 'outline'}
+                          onClick={() => setAssignMode('file')}
+                        >
+                          Upload File
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={assignMode === 'text' ? 'secondary' : 'outline'}
+                          onClick={() => setAssignMode('text')}
+                        >
+                          Teks Online
+                        </Button>
+                      </div>
+
+                      {assignMode === 'file' ? (
+                        <FieldGroup>
+                          <Field>
+                            <FieldLabel htmlFor="assign-file">Upload File Tugas</FieldLabel>
+                            <Input
+                              id="assign-file"
+                              type="file"
+                              onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                            />
+                          </Field>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              disabled={!uploadFile || submittingAssign}
+                              onClick={() => handleAssignSubmit(true)}
+                            >
+                              {submittingAssign ? (
+                                <Loader2 className="animate-spin" data-icon="inline-start" />
+                              ) : (
+                                <Upload data-icon="inline-start" />
+                              )}
+                              Kumpulkan Tugas
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={!uploadFile || submittingAssign}
+                              onClick={() => handleAssignSubmit(false)}
+                            >
+                              Simpan Draft
+                            </Button>
+                          </div>
+                        </FieldGroup>
+                      ) : (
+                        <FieldGroup>
+                          <Field>
+                            <FieldLabel htmlFor="assign-text">Jawaban Teks Online</FieldLabel>
+                            <textarea
+                              id="assign-text"
+                              rows={5}
+                              value={onlineText}
+                              onChange={(e) => setOnlineText(e.target.value)}
+                              placeholder="Tulis jawaban tugas secara langsung..."
+                              className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+                            />
+                          </Field>
                           <Button
                             size="sm"
-                            disabled={!uploadFile || submittingAssign}
+                            disabled={!onlineText.trim() || submittingAssign}
                             onClick={() => handleAssignSubmit(true)}
                           >
                             {submittingAssign ? (
@@ -1040,18 +1433,10 @@ export function KulinoView({
                             ) : (
                               <Upload data-icon="inline-start" />
                             )}
-                            Kumpulkan Tugas
+                            Simpan Jawaban Teks
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!uploadFile || submittingAssign}
-                            onClick={() => handleAssignSubmit(false)}
-                          >
-                            Simpan Draft
-                          </Button>
-                        </div>
-                      </FieldGroup>
+                        </FieldGroup>
+                      )}
                     </CardContent>
                   </Card>
                 </div>
@@ -1060,6 +1445,64 @@ export function KulinoView({
               {/* Forum Discussions */}
               {activeModule?.modname === 'forum' && !loadingModuleDetail && (
                 <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {forumPosts.length} topik diskusi
+                    </span>
+                    {activeModule.instance && (
+                      <Button
+                        size="sm"
+                        variant={showNewTopic ? 'secondary' : 'outline'}
+                        onClick={() => setShowNewTopic((v) => !v)}
+                      >
+                        <Plus data-icon="inline-start" />
+                        Topik Baru
+                      </Button>
+                    )}
+                  </div>
+
+                  {showNewTopic && (
+                    <Card>
+                      <CardContent className="pt-4">
+                        <form onSubmit={handleCreateForumTopic} className="flex flex-col gap-3">
+                          <Input
+                            placeholder="Judul topik diskusi..."
+                            value={newTopicSubject}
+                            onChange={(e) => setNewTopicSubject(e.target.value)}
+                            required
+                          />
+                          <textarea
+                            rows={3}
+                            placeholder="Tulis pesan topik baru..."
+                            value={newTopicMessage}
+                            onChange={(e) => setNewTopicMessage(e.target.value)}
+                            required
+                            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setShowNewTopic(false)}
+                            >
+                              Batal
+                            </Button>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={
+                                creatingTopic || !newTopicSubject.trim() || !newTopicMessage.trim()
+                              }
+                            >
+                              {creatingTopic ? 'Membuat...' : 'Posting Topik'}
+                            </Button>
+                          </div>
+                        </form>
+                      </CardContent>
+                    </Card>
+                  )}
+
                   {forumPosts.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                       Belum ada topik pengumuman atau diskusi.
@@ -1173,10 +1616,20 @@ export function KulinoView({
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            Ruang belajar terpadu untuk mengelola kelas, materi kuliah, dan tenggat tugas
+            Ruang belajar terpadu untuk kelas, materi, tugas, nilai, dan forum Kulino
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {allMyGroups.length > 0 && (
+            <Button
+              variant={showAllClasses ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setShowAllClasses((s) => !s)}
+            >
+              <Filter data-icon="inline-start" />
+              {showAllClasses ? 'Tampilkan Semua Kelas' : 'Khusus Kelasku'}
+            </Button>
+          )}
           <Button variant="outline" size="sm" asChild>
             <a href="https://kulino.dinus.ac.id/my/" target="_blank" rel="noreferrer">
               <ExternalLink data-icon="inline-start" />
@@ -1197,18 +1650,28 @@ export function KulinoView({
             <GraduationCap className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold tabular-nums">{courses.length}</p>
+            {loading ? (
+              <Skeleton className="my-1 h-7 w-12" />
+            ) : (
+              <p className="text-2xl font-bold tabular-nums">{courses.length}</p>
+            )}
             <p className="text-xs text-muted-foreground">Mata kuliah aktif di Kulino</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription>Agenda & Tugas</CardDescription>
+            <CardDescription>Agenda &amp; Tugas</CardDescription>
             <CalendarClock className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold tabular-nums">{events.length}</p>
-            <p className="text-xs text-muted-foreground">Tenggat waktu mendatang</p>
+            {loading ? (
+              <Skeleton className="my-1 h-7 w-12" />
+            ) : (
+              <p className="text-2xl font-bold tabular-nums">{visibleEvents.length}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {showAllClasses ? 'Semua tenggat di Kulino' : 'Tenggat khusus kelasmu'}
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -1217,9 +1680,13 @@ export function KulinoView({
             <Sparkles className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold tabular-nums">
-              {avgProgress !== null ? `${avgProgress}%` : '—'}
-            </p>
+            {loading ? (
+              <Skeleton className="my-1 h-7 w-14" />
+            ) : (
+              <p className="text-2xl font-bold tabular-nums">
+                {avgProgress !== null ? `${avgProgress}%` : '—'}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">Penyelesaian aktivitas kelas</p>
           </CardContent>
         </Card>
@@ -1239,15 +1706,35 @@ export function KulinoView({
       {loading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <Skeleton key={i} className="h-44 w-full rounded-xl" />
+            <Card key={i} className="flex flex-col justify-between overflow-hidden pt-0">
+              <Skeleton className="h-1.5 w-full rounded-none" />
+              <CardHeader className="gap-2 pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Skeleton className="h-5 w-24 rounded-full" />
+                  <Skeleton className="h-5 w-10 rounded-full" />
+                </div>
+                <Skeleton className="h-5 w-full" />
+                <Skeleton className="h-5 w-3/4" />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-1.5 w-full rounded-full" />
+              </CardContent>
+              <CardFooter className="border-t pt-4">
+                <Skeleton className="h-8 w-full rounded-md" />
+              </CardFooter>
+            </Card>
           ))}
         </div>
       ) : (
         <Tabs defaultValue="courses">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <TabsList>
+            <TabsList className="flex h-auto flex-wrap justify-start gap-1">
               <TabsTrigger value="courses">Kelas Saya ({courses.length})</TabsTrigger>
-              <TabsTrigger value="events">Deadline & Tugas ({events.length})</TabsTrigger>
+              <TabsTrigger value="events">Deadline &amp; Tugas ({visibleEvents.length})</TabsTrigger>
+              <TabsTrigger value="notifications">
+                Notifikasi ({visibleNotifications.length})
+              </TabsTrigger>
             </TabsList>
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1276,6 +1763,9 @@ export function KulinoView({
                   const pct =
                     typeof c.progress === 'number' ? Math.round(c.progress) : null
                   const accent = COURSE_ACCENTS[Math.abs(c.id) % COURSE_ACCENTS.length]
+                  const cleaned = cleanCourseTitle(c.fullname)
+                  const krsInfo = matchSiadinKrs(c, siadinKrs)
+
                   return (
                     <Card
                       key={c.id}
@@ -1283,10 +1773,17 @@ export function KulinoView({
                     >
                       <div className={`h-1.5 w-full ${accent}`} />
                       <CardHeader className="gap-2 pt-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <Badge variant="outline" className="font-mono text-[11px]">
-                            {c.shortname}
-                          </Badge>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className="font-mono text-[11px]">
+                              {krsInfo?.kdmk || cleaned.code || c.shortname}
+                            </Badge>
+                            {krsInfo?.klpk && (
+                              <Badge variant="secondary" className="font-mono text-[11px]">
+                                {krsInfo.klpk}
+                              </Badge>
+                            )}
+                          </div>
                           {pct !== null && (
                             <Badge variant={c.completed ? 'secondary' : 'outline'}>
                               {pct}%
@@ -1294,11 +1791,16 @@ export function KulinoView({
                           )}
                         </div>
                         <CardTitle className="line-clamp-2 text-base leading-snug">
-                          {c.fullname}
+                          {cleaned.title}
                         </CardTitle>
                       </CardHeader>
 
-                      <CardContent>
+                      <CardContent className="flex flex-col gap-2.5">
+                        {krsInfo && krsInfo.schedules.length > 0 && (
+                          <p className="line-clamp-2 text-xs text-muted-foreground">
+                            {krsInfo.schedules.join(' · ')}
+                          </p>
+                        )}
                         {pct !== null ? (
                           <div className="flex flex-col gap-1.5">
                             <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -1314,7 +1816,7 @@ export function KulinoView({
                           </div>
                         ) : (
                           <p className="text-xs text-muted-foreground">
-                            Klik Masuk Kelas untuk melihat topik & materi.
+                            Klik Masuk Kelas untuk melihat topik &amp; materi.
                           </p>
                         )}
                       </CardContent>
@@ -1337,7 +1839,7 @@ export function KulinoView({
           </TabsContent>
 
           <TabsContent value="events" className="mt-4">
-            {events.length === 0 ? (
+            {visibleEvents.length === 0 ? (
               <Card className="border-dashed">
                 <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
                   <CalendarClock className="size-6 text-muted-foreground" />
@@ -1349,9 +1851,12 @@ export function KulinoView({
               </Card>
             ) : (
               <div className="flex flex-col gap-3">
-                {events.map((ev) => {
+                {visibleEvents.map((ev) => {
                   const link = ev.action?.url || ev.url
                   const rel = formatRelativeDay(ev.timesort)
+                  const cleanedEvCourse = ev.course?.fullname
+                    ? cleanCourseTitle(ev.course.fullname).title
+                    : ''
                   return (
                     <Card key={ev.id}>
                       <CardContent className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
@@ -1372,11 +1877,13 @@ export function KulinoView({
                                 {rel}
                               </Badge>
                               {ev.course?.shortname && (
-                                <Badge variant="outline">{ev.course.shortname}</Badge>
+                                <Badge variant="outline" className="font-mono text-[11px]">
+                                  {ev.course.shortname}
+                                </Badge>
                               )}
                             </div>
-                            {ev.course?.fullname && (
-                              <p className="text-xs text-muted-foreground">{ev.course.fullname}</p>
+                            {cleanedEvCourse && (
+                              <p className="text-xs text-muted-foreground">{cleanedEvCourse}</p>
                             )}
                             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                               <CalendarClock className="size-3.5" />
@@ -1412,6 +1919,52 @@ export function KulinoView({
                     </Card>
                   )
                 })}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="notifications" className="mt-4">
+            {visibleNotifications.length === 0 ? (
+              <Card className="border-dashed">
+                <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                  <Bell className="size-6 text-muted-foreground" />
+                  <p className="font-medium">Belum ada notifikasi Kulino</p>
+                  <p className="text-sm text-muted-foreground">
+                    Pengingat deadline tugas dan aktivitas kelas akan muncul di sini.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {visibleNotifications.map((n) => (
+                  <Card key={n.id}>
+                    <CardContent className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <Bell className="size-4" />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <p className="text-sm font-medium">
+                            {n.subject || n.shortenedsubject || 'Notifikasi Kulino'}
+                          </p>
+                          {n.timecreated && (
+                            <p className="text-xs text-muted-foreground">
+                              {formatUnix(n.timecreated)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {n.contexturl && (
+                        <Button variant="outline" size="sm" asChild>
+                          <a href={n.contexturl} target="_blank" rel="noreferrer">
+                            <ExternalLink data-icon="inline-start" />
+                            Lihat
+                          </a>
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
               </div>
             )}
           </TabsContent>

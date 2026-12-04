@@ -9,7 +9,7 @@ import {
   UserCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
@@ -53,6 +53,7 @@ type ViewCtx = {
   token: string
   refreshKey: number
   onUpdated: () => void
+  onOpenKulinoCourse: (kdmk?: string) => void
 }
 
 const VIEWS: Record<string, (d: unknown, ctx: ViewCtx) => ReactNode> = {
@@ -64,7 +65,9 @@ const VIEWS: Record<string, (d: unknown, ctx: ViewCtx) => ReactNode> = {
   presensi: (d, ctx) => (
     <JadwalPresensiView presensiData={d} token={ctx.token} refreshKey={ctx.refreshKey} />
   ),
-  krs: (d, ctx) => <KrsView data={d} token={ctx.token} />,
+  krs: (d, ctx) => (
+    <KrsView data={d} token={ctx.token} onOpenKulinoCourse={ctx.onOpenKulinoCourse} />
+  ),
   khs: (d, ctx) => <KhsView data={d} token={ctx.token} />,
   'jadwal-uts': (d, ctx) => <JadwalUjianView data={d} kind="uts" token={ctx.token} />,
   'jadwal-uas': (d, ctx) => <JadwalUjianView data={d} kind="uas" token={ctx.token} />,
@@ -90,16 +93,152 @@ function toNum(v: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+function TabSkeleton({ tab }: { tab: string }) {
+  if (tab === 'profile') {
+    return (
+      <div className="flex flex-col gap-6">
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
+            <div className="flex items-center gap-4">
+              <Skeleton className="size-16 rounded-full" />
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-6 w-48" />
+                <Skeleton className="h-4 w-32" />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Skeleton className="h-6 w-20 rounded-full" />
+              <Skeleton className="h-6 w-28 rounded-full" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="gap-2">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-4 w-56" />
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="flex flex-col gap-1.5">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-4 w-40" />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (tab === 'pengumuman-dosen') {
+    return (
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-6 w-44" />
+          <Skeleton className="h-4 w-64" />
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {[1, 2].map((i) => (
+            <Card key={i}>
+              <CardHeader className="gap-2 pb-2">
+                <Skeleton className="h-3.5 w-36" />
+                <Skeleton className="h-5 w-52" />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-8 w-28" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        <div className="flex flex-col gap-3">
+          {[1, 2].map((i) => (
+            <Card key={i}>
+              <CardHeader className="pb-2">
+                <Skeleton className="h-5 w-64" />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-4/5" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (tab === 'grafik') {
+    return (
+      <Card>
+        <CardHeader className="gap-2">
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-4 w-64" />
+        </CardHeader>
+        <CardContent>
+          <Skeleton className="h-72 w-full rounded-lg" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-6 w-52" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-8 w-28 rounded-md" />
+          <Skeleton className="h-8 w-28 rounded-md" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {[1, 2, 3].map((i) => (
+          <Card key={i}>
+            <CardHeader className="gap-2 pb-3">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-7 w-24" />
+            </CardHeader>
+          </Card>
+        ))}
+      </div>
+
+      <Card>
+        <CardHeader className="gap-2">
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-4 w-60" />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="flex items-center justify-between gap-4 border-b pb-3 last:border-b-0 last:pb-0">
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-3 w-28" />
+              </div>
+              <Skeleton className="h-5 w-16 rounded-full" />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
 function TabContent({
   path,
   token,
   refreshKey,
   onRetry,
+  onOpenKulinoCourse,
 }: {
   path: string
   token: string
   refreshKey: number
   onRetry: () => void
+  onOpenKulinoCourse: (kdmk?: string) => void
 }) {
   const cached = getCachedJson<unknown>(path, token)
   const [data, setData] = useState<unknown>(cached ?? null)
@@ -129,12 +268,7 @@ function TabContent({
   const view = VIEWS[path.slice(1)]
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-32 w-full rounded-xl" />
-        <Skeleton className="h-64 w-full rounded-xl" />
-      </div>
-    )
+    return <TabSkeleton tab={path.slice(1)} />
   }
 
   if (error) {
@@ -157,7 +291,11 @@ function TabContent({
     )
   }
 
-  return view ? <>{view(data, { token, refreshKey, onUpdated: onRetry })}</> : <DataView data={data} />
+  return view ? (
+    <>{view(data, { token, refreshKey, onUpdated: onRetry, onOpenKulinoCourse })}</>
+  ) : (
+    <DataView data={data} />
+  )
 }
 
 const MOBILE_NAV = [
@@ -171,6 +309,7 @@ const MOBILE_NAV = [
 export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
   const [activeTab, setActiveTab] = useState<string>(initialTab)
   const [prevTab, setPrevTab] = useState<string>('overview')
+  const [kulinoTargetCode, setKulinoTargetCode] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
 
   const navigateTab = useCallback(
@@ -181,6 +320,14 @@ export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
       setActiveTab(next)
     },
     [activeTab]
+  )
+
+  const openKulinoCourse = useCallback(
+    (kdmk?: string) => {
+      setKulinoTargetCode(kdmk || null)
+      navigateTab('kulino')
+    },
+    [navigateTab]
   )
   const [mini, setMini] = useState<MiniProfileData>()
   const [tagihan, setTagihan] = useState<unknown>()
@@ -269,15 +416,23 @@ export function Dashboard({ token, onLogout, initialTab = 'overview' }: Props) {
               summary={summary}
               summaryLoading={summaryLoading}
               onNavigate={navigateTab}
+              onOpenKulinoCourse={openKulinoCourse}
             />
           ) : activeTab === 'kulino' ? (
-            <KulinoView defaultUsername={mini?.nim} refreshKey={refreshKey} />
+            <KulinoView
+              defaultUsername={mini?.nim}
+              refreshKey={refreshKey}
+              siadinToken={token}
+              initialCourseCode={kulinoTargetCode}
+              onConsumeInitialCourse={() => setKulinoTargetCode(null)}
+            />
           ) : (
             <TabContent
               path={`/${activeTab}`}
               token={token}
               refreshKey={refreshKey}
               onRetry={handleRefresh}
+              onOpenKulinoCourse={openKulinoCourse}
             />
           )}
         </main>

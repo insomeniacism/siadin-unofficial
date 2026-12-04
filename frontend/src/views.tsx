@@ -1031,7 +1031,27 @@ export function PresensiOnlineSection({
   }
 
   if (loading) {
-    return <Skeleton className="h-36 w-full rounded-xl" />
+    return (
+      <div className="grid gap-4 md:grid-cols-2">
+        {[1, 2].map((i) => (
+          <Card key={i}>
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-5 w-44" />
+                  <Skeleton className="h-3.5 w-32" />
+                </div>
+                <Skeleton className="h-5 w-14 rounded-full" />
+              </div>
+            </CardHeader>
+            <CardContent className="flex items-center justify-between border-t pt-3">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-8 w-28 rounded-md" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    )
   }
 
   if (groups.length === 0) {
@@ -1308,7 +1328,20 @@ export function JadwalPresensiView({
       />
       <Separator />
       {loadingJadwal ? (
-        <Skeleton className="h-32 w-full rounded-xl" />
+        <div className="grid gap-4 md:grid-cols-2">
+          {[1, 2].map((i) => (
+            <Card key={i}>
+              <CardHeader className="gap-2">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-3.5 w-36" />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-44" />
+                <Skeleton className="h-4 w-24" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       ) : (
         <JadwalHariIniView data={jadwalData} />
       )}
@@ -1460,7 +1493,19 @@ export function PengumumanView({
           </p>
         </div>
         {loadingExtra ? (
-          <Skeleton className="h-32 w-full rounded-xl" />
+          <div className="flex flex-col gap-3">
+            {[1, 2].map((i) => (
+              <Card key={i}>
+                <CardHeader className="pb-2">
+                  <Skeleton className="h-5 w-64" />
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-3/4" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
         ) : akdmkRows.length === 0 && infoRows.length === 0 ? (
           <EmptyState title="Belum ada pengumuman akademik" icon={MegaphoneIcon} />
         ) : (
@@ -1500,7 +1545,15 @@ export function PengumumanView({
 }
 
 /* ---------- KRS ---------- */
-export function KrsView({ data, token }: { data: unknown; token?: string }) {
+export function KrsView({
+  data,
+  token,
+  onOpenKulinoCourse,
+}: {
+  data: unknown
+  token?: string
+  onOpenKulinoCourse?: (kdmk?: string) => void
+}) {
   const { body } = unwrap(data)
   if (!isObj(body)) return <DataView data={data} />
   const rows = asArray(body.krs)
@@ -1552,6 +1605,7 @@ export function KrsView({ data, token }: { data: unknown; token?: string }) {
                   <TableHead>Jenis</TableHead>
                   <TableHead>Jadwal & Ruang</TableHead>
                   <TableHead className="text-right">Hadir</TableHead>
+                  {onOpenKulinoCourse && <TableHead className="text-right">Kulino</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1599,6 +1653,17 @@ export function KrsView({ data, token }: { data: unknown; token?: string }) {
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </TableCell>
+                      {onOpenKulinoCourse && (
+                        <TableCell className="text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onOpenKulinoCourse(str(r.kdmk, ''))}
+                          >
+                            Buka
+                          </Button>
+                        </TableCell>
+                      )}
                     </TableRow>
                   )
                 })}
@@ -2530,7 +2595,22 @@ export function PermohonanSuratView({ data, token }: { data: unknown; token?: st
       </div>
 
       {loadingHist ? (
-        <Skeleton className="h-32 w-full rounded-xl" />
+        <Card>
+          <CardContent className="flex flex-col gap-3 pt-6">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between gap-4 border-b pb-3 last:border-b-0 last:pb-0"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="h-8 w-24 rounded-md" />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       ) : allSurat.length === 0 ? (
         <EmptyState title="Belum ada riwayat permohonan surat" icon={FileTextIcon} />
       ) : (

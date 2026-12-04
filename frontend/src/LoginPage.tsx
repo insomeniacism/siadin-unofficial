@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { AppFooter } from '@/components/app-footer'
+import { getIsDark, toggleThemeWithTransition } from '@/lib/theme'
 import { login } from './api'
 
 type Props = {
@@ -28,15 +29,10 @@ export function LoginPage({ onLogin, onOpenDocs }: Props) {
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [dark, setDark] = useState(() =>
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  )
+  const [dark, setDark] = useState(getIsDark)
 
-  function toggleTheme() {
-    const next = !dark
-    setDark(next)
-    document.documentElement.classList.toggle('dark', next)
-    localStorage.setItem('siadin_theme', next ? 'dark' : 'light')
+  function toggleTheme(e: React.MouseEvent<HTMLButtonElement>) {
+    toggleThemeWithTransition(e, setDark)
   }
 
   async function submit(e: React.FormEvent) {
@@ -100,6 +96,7 @@ export function LoginPage({ onLogin, onOpenDocs }: Props) {
               size="icon"
               onClick={toggleTheme}
               aria-label={dark ? 'Mode Terang' : 'Mode Gelap'}
+              className="transition-transform duration-300 active:scale-90"
             >
               {dark ? <Sun /> : <Moon />}
             </Button>
