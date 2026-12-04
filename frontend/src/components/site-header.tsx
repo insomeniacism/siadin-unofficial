@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { Moon, RefreshCw, Search, Sun, UserCircle } from 'lucide-react'
 import {
   Breadcrumb,
@@ -42,6 +43,14 @@ export function SiteHeader({
   const [jumpOpen, setJumpOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+
+  function handleRefreshClick() {
+    setRefreshing(true)
+    onRefresh()
+    toast.success('Memperbarui data...')
+    setTimeout(() => setRefreshing(false), 600)
+  }
 
   useEffect(() => {
     const saved = localStorage.getItem('siadin_theme')
@@ -158,8 +167,13 @@ export function SiteHeader({
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={onRefresh} aria-label="Muat ulang data">
-                <RefreshCw />
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleRefreshClick}
+                aria-label="Muat ulang data"
+              >
+                <RefreshCw className={refreshing ? 'animate-spin' : ''} />
               </Button>
             </TooltipTrigger>
             <TooltipContent>Muat ulang data</TooltipContent>

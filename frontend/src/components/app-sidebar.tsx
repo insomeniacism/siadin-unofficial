@@ -137,6 +137,9 @@ export function AppSidebar({ mini, activeTab, onSelect, onLogout }: AppSidebarPr
               onClick={() => onSelect('overview')}
               tooltip="SiAdin+ (Unofficial)"
             >
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-extrabold tracking-tight text-primary-foreground">
+                S+
+              </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-semibold">SiAdin+ (Unofficial)</span>
                 <span className="truncate text-xs text-muted-foreground">SiAdin &amp; LMS Kulino</span>
