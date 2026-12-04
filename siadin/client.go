@@ -359,3 +359,85 @@ func (c *Client) GetSertifikatDinusInsidePDF(ctx context.Context) ([]byte, int, 
 func (c *Client) GetCocardDinusInsidePDF(ctx context.Context) ([]byte, int, error) {
 	return c.download(ctx, "api/v1/siadin/get-cocard-dinusinside-pdf")
 }
+
+func (c *Client) getEndpoint(ctx context.Context, endpoint string) (map[string]interface{}, error) {
+	var resp map[string]interface{}
+	err := c.request(ctx, http.MethodGet, endpoint, &resp)
+	return resp, err
+}
+
+// Pengumuman
+func (c *Client) GetInfoAkademik(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-list-infoakdmk-web")
+}
+
+func (c *Client) GetPengumumanAkademik(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-list-pengakdmk")
+}
+
+func (c *Client) GetPengumumanDosen(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/list-pengumuman-dosen")
+}
+
+// Riwayat Akademik & Kuisioner
+func (c *Client) GetKrsLalu(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-krs-lalu")
+}
+
+func (c *Client) GetKhsLalu(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-khs-lalu")
+}
+
+func (c *Client) GetKuisionerUts(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-kuisioner-uts")
+}
+
+func (c *Client) GetKuisionerUas(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-kuisioner-uas")
+}
+
+// Keuangan & Administrasi Tambahan
+func (c *Client) GetTagihanNonReg(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-tagihan-nonreg")
+}
+
+func (c *Client) GetPermohonanCuti(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-history-permohonan-cuti")
+}
+
+func (c *Client) GetPermohonanAktif(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-history-permohonan-aktif")
+}
+
+func (c *Client) GetPermohonanTunjangan(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/get-history-permohonan-tunjangan")
+}
+
+func (c *Client) GetStatusEticket(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/status-eticket")
+}
+
+func (c *Client) GetNoKTM(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/no-ktm")
+}
+
+func (c *Client) GetHeregistrasi(ctx context.Context) (map[string]interface{}, error) {
+	return c.getEndpoint(ctx, "api/v1/siadin/heregistrasi")
+}
+
+// Unduh PDF Akademik & Surat
+func (c *Client) GetKartuKrsPDF(ctx context.Context, ta string) ([]byte, int, error) {
+	return c.download(ctx, "api/v1/siadin/get-kartu-krs?ta="+url.QueryEscape(ta))
+}
+
+func (c *Client) GetKartuKhsPDF(ctx context.Context, ta string) ([]byte, int, error) {
+	return c.download(ctx, "api/v1/siadin/get-kartu-khs?ta="+url.QueryEscape(ta))
+}
+
+func (c *Client) GetTranskripPDF(ctx context.Context) ([]byte, int, error) {
+	return c.download(ctx, "api/v1/siadin/get-transkrip-nilai")
+}
+
+func (c *Client) GetSuratPDF(ctx context.Context, id string, letterType string) ([]byte, int, error) {
+	return c.download(ctx, "api/v1/siadin/get-surat?id="+url.QueryEscape(id)+"&letter_type="+url.QueryEscape(letterType))
+}

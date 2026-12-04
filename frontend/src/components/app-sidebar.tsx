@@ -75,7 +75,7 @@ function SidebarUser({
               </Avatar>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{name}</span>
-                <span className="truncate text-xs text-muted-foreground">{nim}</span>
+                <span className="truncate font-mono text-xs text-muted-foreground">{nim}</span>
               </div>
               <ChevronsUpDown className="ml-auto size-4" />
             </SidebarMenuButton>

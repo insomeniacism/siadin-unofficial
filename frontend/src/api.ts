@@ -90,6 +90,25 @@ export async function postJson<T>(path: string, body: unknown, token: string) {
   })
 }
 
+export async function downloadSiadinPdf(path: string, filename: string, token: string) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { error?: string }).error ?? `Gagal mengunduh PDF (${res.status})`)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 export type KulinoLoginResponse = {
   data: { wstoken: string; userid: number }
 }
@@ -112,6 +131,17 @@ export async function kulinoGet<T>(path: string, kulinoToken: string) {
       headers: { 'X-Kulino-Token': kulinoToken },
     })
   )
+}
+
+export async function kulinoPost<T>(path: string, body: unknown, kulinoToken: string) {
+  return api<T>(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Kulino-Token': kulinoToken,
+    },
+    body: JSON.stringify(body),
+  })
 }
 
 export async function kulinoFetchFileBlob(fileUrl: string, kulinoToken: string): Promise<Blob> {

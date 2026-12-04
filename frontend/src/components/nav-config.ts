@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
+  Code2,
   CreditCard,
   FileText,
   FolderOpen,
@@ -10,6 +11,7 @@ import {
   Laptop,
   LayoutDashboard,
   Mail,
+  Megaphone,
   Receipt,
   TrendingUp,
   type LucideIcon,
@@ -31,6 +33,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Utama',
     items: [
       { value: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+      { value: 'pengumuman-dosen', label: 'Pengumuman', icon: Megaphone },
     ],
   },
   {
@@ -64,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { value: 'skripsi', label: 'Skripsi', icon: GraduationCap },
       { value: 'permohonan-surat', label: 'Permohonan Surat', icon: Mail },
+      { value: 'api-docs', label: 'API Docs', icon: Code2 },
     ],
   },
 ]

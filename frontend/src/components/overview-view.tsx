@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Laptop,
   Layers,
+  Megaphone,
   Receipt,
   Sparkles,
   TrendingUp,
@@ -126,6 +127,7 @@ function parseGrafik(raw: unknown): ChartPoint[] {
 const QUICK_LINKS = [
   { value: 'presensi', label: 'Jadwal & Presensi', icon: CalendarCheck },
   { value: 'kulino', label: 'Kulino (LMS)', icon: Laptop },
+  { value: 'pengumuman-dosen', label: 'Pengumuman', icon: Megaphone },
   { value: 'krs', label: 'Lihat KRS', icon: FileText },
   { value: 'khs', label: 'Lihat KHS', icon: BookOpen },
   { value: 'jadwal-uts', label: 'Jadwal UTS', icon: CalendarDays },
@@ -154,6 +156,12 @@ export function OverviewView({
       course?: { fullname?: string; shortname?: string }
     }[]
   >([])
+  const [onlinePresensi, setOnlinePresensi] = useState<
+    { nmmk?: string; kdmk?: string; jam_kul?: number; is_attend?: number }[]
+  >([])
+  const [pengumumanDosen, setPengumumanDosen] = useState<
+    { nmmk?: string; judul?: string; isi?: string; links?: { link?: string }[] }[]
+  >([])
   const [hasKulino] = useState(() => Boolean(localStorage.getItem('kulino_token')))
   const [loadingWidgets, setLoadingWidgets] = useState(true)
 
@@ -165,6 +173,14 @@ export function OverviewView({
       getJson<unknown>('/grafik', token),
       getJson<unknown>('/krs', token),
       getJson<unknown>('/khs', token),
+      getJson<{ data?: { is_show?: number; jadwal?: { nmmk?: string; kdmk?: string; jam_kul?: number; is_attend?: number }[] } }>(
+        '/krs-online?jenis=online',
+        token
+      ),
+      getJson<{ data?: { nmmk?: string; judul?: string; isi?: string; links?: { link?: string }[] }[] }>(
+        '/pengumuman-dosen',
+        token
+      ),
       kToken
         ? kulinoGet<{
             data?: {
@@ -172,11 +188,19 @@ export function OverviewView({
             }
           }>('/kulino/events', kToken)
         : Promise.resolve(null),
-    ]).then(([gRes, krsRes, khsRes, kulinoRes]) => {
+    ]).then(([gRes, krsRes, khsRes, onlineRes, pengRes, kulinoRes]) => {
       if (!alive) return
       setGrafikRaw(gRes.status === 'fulfilled' ? gRes.value : [])
       setKrsRaw(krsRes.status === 'fulfilled' ? krsRes.value : {})
       setKhsRaw(khsRes.status === 'fulfilled' ? khsRes.value : {})
+      if (onlineRes.status === 'fulfilled' && onlineRes.value?.data?.is_show !== 0) {
+        const jadwal = onlineRes.value?.data?.jadwal
+        setOnlinePresensi(Array.isArray(jadwal) ? jadwal : [])
+      }
+      if (pengRes.status === 'fulfilled') {
+        const rows = pengRes.value?.data
+        setPengumumanDosen(Array.isArray(rows) ? rows : [])
+      }
       if (kulinoRes.status === 'fulfilled' && kulinoRes.value?.data?.events) {
         setKulinoEvents(kulinoRes.value.data.events)
       }
@@ -223,14 +247,22 @@ export function OverviewView({
   )
   const studentName = mini?.nama ?? 'Mahasiswa SiAdin+'
   const studentInitial = studentName.charAt(0).toUpperCase()
+  const activeOnlineSessions = useMemo(
+    () =>
+      onlinePresensi.filter(
+        (item) => Number(item.jam_kul ?? 0) !== 0 && Number(item.is_attend ?? 0) === 0
+      ),
+    [onlinePresensi]
+  )
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-primary/10 via-card to-amber-500/10 p-6">
-        <div className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-primary/10 blur-2xl" />
+      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-primary/12 via-card to-brand-gold/12 p-6 shadow-xs">
+        <div className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-primary/12 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-10 left-1/3 size-36 rounded-full bg-brand-gold/15 blur-2xl" />
         <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
           <div className="flex items-center gap-4">
-            <Avatar className="size-14 shrink-0 rounded-full ring-2 ring-primary/25">
+            <Avatar className="size-14 shrink-0 rounded-full ring-2 ring-primary/30 ring-offset-2 ring-offset-background">
               {mini?.foto ? (
                 <AvatarImage
                   src={photoUrl(mini.foto)}
@@ -253,7 +285,7 @@ export function OverviewView({
               </div>
               <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{studentName}</h2>
               {mini?.nim && (
-                <Badge variant="secondary" className="w-fit">
+                <Badge variant="secondary" className="w-fit font-mono">
                   {mini.nim}
                 </Badge>
               )}
@@ -277,6 +309,32 @@ export function OverviewView({
           </div>
         </div>
       </div>
+
+      {activeOnlineSessions.length > 0 && (
+        <Card className="border-primary/40 bg-primary/5">
+          <CardContent className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <CalendarCheck className="size-4" />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <p className="text-sm font-semibold">
+                  {activeOnlineSessions.length} Presensi Kuliah Online Sedang Dibuka
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {activeOnlineSessions
+                    .map((s) => s.nmmk || s.kdmk || 'Mata Kuliah')
+                    .join(', ')}
+                </p>
+              </div>
+            </div>
+            <Button size="sm" onClick={() => onNavigate('presensi')}>
+              Presensi Sekarang
+              <ArrowRight data-icon="inline-end" />
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
@@ -429,6 +487,61 @@ export function OverviewView({
         </Card>
 
         <div className="flex flex-col gap-4 lg:col-span-3">
+          {pengumumanDosen.length > 0 && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                <div className="flex flex-col gap-0.5">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Megaphone className="size-4 text-primary" />
+                    Pengumuman Dosen
+                  </CardTitle>
+                  <CardDescription>Informasi &amp; link kelas terbaru</CardDescription>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('pengumuman-dosen')}>
+                  Semua
+                  <ArrowRight data-icon="inline-end" />
+                </Button>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {pengumumanDosen.slice(0, 3).map((item, idx) => {
+                  const firstLink = item.links?.find((l) => l.link)?.link
+                  return (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 rounded-lg border p-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold">
+                          {item.judul || 'Pengumuman'}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {item.nmmk || 'Mata Kuliah'}
+                        </p>
+                      </div>
+                      {firstLink ? (
+                        <Button variant="outline" size="sm" className="h-7 px-2 text-xs" asChild>
+                          <a href={firstLink} target="_blank" rel="noreferrer">
+                            <ExternalLink className="mr-1 size-3" />
+                            Buka
+                          </a>
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => onNavigate('pengumuman-dosen')}
+                        >
+                          Detail
+                        </Button>
+                      )}
+                    </div>
+                  )
+                })}
+              </CardContent>
+            </Card>
+          )}
+
           {hasKulino && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">

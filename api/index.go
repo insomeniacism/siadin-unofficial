@@ -21,6 +21,10 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "", "/":
 		handleIndex(w, r)
+	case "/openapi.json":
+		handleOpenAPISpec(w, r)
+	case "/docs":
+		handleScalarDocs(w, r)
 	case "/login":
 		handleLogin(w, r)
 	case "/profile":
@@ -119,6 +123,58 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleDownload(w, r, "sertifikat_dinusinside.pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetSertifikatDinusInsidePDF(ctx) })
 	case "/cocard-dinus-inside":
 		handleDownload(w, r, "cocard_dinusinside.pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetCocardDinusInsidePDF(ctx) })
+	case "/info-akademik":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetInfoAkademik(ctx) })
+	case "/pengumuman-akademik":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPengumumanAkademik(ctx) })
+	case "/pengumuman-dosen":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPengumumanDosen(ctx) })
+	case "/krs-lalu":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetKrsLalu(ctx) })
+	case "/khs-lalu":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetKhsLalu(ctx) })
+	case "/kuisioner-uts":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetKuisionerUts(ctx) })
+	case "/kuisioner-uas":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetKuisionerUas(ctx) })
+	case "/tagihan-nonreg":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetTagihanNonReg(ctx) })
+	case "/permohonan-cuti":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPermohonanCuti(ctx) })
+	case "/permohonan-aktif":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPermohonanAktif(ctx) })
+	case "/permohonan-tunjangan":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetPermohonanTunjangan(ctx) })
+	case "/status-eticket":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetStatusEticket(ctx) })
+	case "/no-ktm":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetNoKTM(ctx) })
+	case "/heregistrasi":
+		handleProxy(w, r, func(c *siadin.Client, ctx context.Context) (interface{}, error) { return c.GetHeregistrasi(ctx) })
+	case "/kartu-krs":
+		ta := r.URL.Query().Get("ta")
+		if ta == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ta is required"})
+			return
+		}
+		handleDownload(w, r, "kartu_krs_"+ta+".pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetKartuKrsPDF(ctx, ta) })
+	case "/kartu-khs":
+		ta := r.URL.Query().Get("ta")
+		if ta == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ta is required"})
+			return
+		}
+		handleDownload(w, r, "kartu_khs_"+ta+".pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetKartuKhsPDF(ctx, ta) })
+	case "/transkrip-pdf":
+		handleDownload(w, r, "transkrip_nilai.pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetTranskripPDF(ctx) })
+	case "/surat-pdf":
+		id := r.URL.Query().Get("id")
+		letterType := r.URL.Query().Get("letter_type")
+		if id == "" || letterType == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id and letter_type are required"})
+			return
+		}
+		handleDownload(w, r, "surat_"+letterType+"_"+id+".pdf", func(c *siadin.Client, ctx context.Context) ([]byte, int, error) { return c.GetSuratPDF(ctx, id, letterType) })
 	case "/kulino/login":
 		handleKulinoLogin(w, r)
 	case "/kulino/courses":
@@ -161,6 +217,36 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		handleKulinoWS(w, r, "mod_forum_get_forum_discussions", map[string]string{"forumid": forumID})
+	case "/kulino/forum-posts":
+		discussionID := r.URL.Query().Get("discussionid")
+		if discussionID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "discussionid is required"})
+			return
+		}
+		handleKulinoWS(w, r, "mod_forum_get_discussion_posts", map[string]string{"discussionid": discussionID})
+	case "/kulino/forum-reply":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var body struct {
+			PostID  int    `json:"postid"`
+			Subject string `json:"subject"`
+			Message string `json:"message"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		if body.PostID <= 0 || strings.TrimSpace(body.Message) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "postid and message are required"})
+			return
+		}
+		handleKulinoWS(w, r, "mod_forum_add_discussion_post", map[string]string{
+			"postid":  strconv.Itoa(body.PostID),
+			"subject": body.Subject,
+			"message": body.Message,
+		})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	}
@@ -338,6 +424,8 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 		"name":    "siadin-api",
 		"version": "1.0.0",
 		"endpoints": []string{
+			"GET  /api/docs",
+			"GET  /api/openapi.json",
 			"POST /api/login",
 			"GET  /api/profile",
 			"GET  /api/mini-profile",
