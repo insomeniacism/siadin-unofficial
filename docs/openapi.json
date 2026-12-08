@@ -766,6 +766,105 @@
         },
         "responses": { "200": { "description": "Jawaban teks tersimpan", "content": { "application/json": { "schema": { "type": "object" } } } } }
       }
+    },
+    "/api/kulino/assign-remove": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Hapus pengumpulan tugas Kulino",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["assignid"],
+                "properties": { "assignid": { "type": "integer" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Pengumpulan dihapus", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/assign-finalize": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Finalisasi draft tugas Kulino untuk dinilai",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["assignid"],
+                "properties": { "assignid": { "type": "integer" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Tugas difinalisasi", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/assign-comments": {
+      "get": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Ambil komentar pengumpulan tugas Kulino",
+        "parameters": [
+          { "name": "cmid", "in": "query", "required": true, "schema": { "type": "integer" } },
+          { "name": "itemid", "in": "query", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Daftar komentar", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/assign-comment": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Tambahkan komentar pada pengumpulan tugas Kulino",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["cmid", "itemid", "content"],
+                "properties": {
+                  "cmid": { "type": "integer" },
+                  "itemid": { "type": "integer" },
+                  "content": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Komentar ditambahkan", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/kulino/completion": {
+      "post": {
+        "tags": ["Kulino LMS"],
+        "security": [{ "KulinoToken": [] }],
+        "summary": "Ubah status penyelesaian manual aktivitas/materi Kulino",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["cmid", "completed"],
+                "properties": {
+                  "cmid": { "type": "integer" },
+                  "completed": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Status penyelesaian diperbarui", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
     }
   }
 }

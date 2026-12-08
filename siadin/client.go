@@ -9,8 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
+
+var ErrUnauthorized = errors.New("Sesi login Anda telah berakhir. Silakan keluar dan masuk kembali.")
 
 const defaultBaseURL = "https://api.dinus.ac.id/"
 
@@ -103,7 +106,7 @@ func (c *Client) request(ctx context.Context, method, endpoint string, out inter
 	if res.StatusCode != http.StatusOK {
 		switch res.StatusCode {
 		case http.StatusUnauthorized:
-			return errors.New("Sesi login Anda telah berakhir. Silakan keluar dan masuk kembali.")
+			return ErrUnauthorized
 		case http.StatusForbidden:
 			return errors.New("Anda tidak memiliki akses untuk membuka data ini.")
 		case http.StatusNotFound:
@@ -116,7 +119,25 @@ func (c *Client) request(ctx context.Context, method, endpoint string, out inter
 		}
 	}
 
-	return json.NewDecoder(res.Body).Decode(out)
+	if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+		return err
+	}
+	if mPtr, ok := out.(*map[string]interface{}); ok && mPtr != nil {
+		if m := *mPtr; m != nil {
+			if codeVal, hasCode := m["code"].(float64); hasCode && int(codeVal) == http.StatusUnauthorized {
+				return ErrUnauthorized
+			}
+			if statusBool, hasStatus := m["status"].(bool); hasStatus && !statusBool {
+				msg := strings.ToLower(fmt.Sprintf("%v", m["message"]))
+				if strings.Contains(msg, "unauthenticated") ||
+					strings.Contains(msg, "expired") ||
+					strings.Contains(msg, "invalid token") {
+					return ErrUnauthorized
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Profil & Mahasiswa
@@ -144,6 +165,12 @@ func (c *Client) UpdateProfile(ctx context.Context, payload map[string]interface
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		msg, _ := io.ReadAll(res.Body)
 		return nil, fmt.Errorf("update profile failed status %d: %s", res.StatusCode, string(msg))
@@ -241,6 +268,9 @@ func (c *Client) postJSON(ctx context.Context, endpoint string, payload interfac
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		msg, _ := io.ReadAll(res.Body)
 		return nil, fmt.Errorf("request failed status %d: %s", res.StatusCode, string(msg))

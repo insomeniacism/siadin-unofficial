@@ -18,6 +18,11 @@ export type KulinoModule = {
   availabilityinfo?: string
   customdata?: string
   contents?: KulinoContentItem[]
+  completion?: number
+  completiondata?: {
+    state?: number
+    timecompleted?: number
+  }
 }
 
 export type KulinoSection = {
