@@ -14,6 +14,29 @@ export function resetAuthExpiredGuard() {
   authExpiredNotified = false
 }
 
+function triggerAuthExpired() {
+  if (authExpiredHandler && !authExpiredNotified) {
+    authExpiredNotified = true
+    authExpiredHandler()
+  }
+}
+
+export function isJwtExpired(token: string): boolean {
+  const parts = token.split('.')
+  if (parts.length !== 3) return false
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4)
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown }
+    if (typeof payload.exp === 'number' && Number.isFinite(payload.exp)) {
+      return Date.now() / 1000 >= payload.exp - 15
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
 export function clearApiCache(prefix?: string) {
   if (!prefix) {
     responseCache.clear()
@@ -53,15 +76,8 @@ function cachedFetch<T>(cacheKey: string, fetcher: () => Promise<T>): Promise<T>
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)
   if (!res.ok) {
-    if (
-      res.status === 401 &&
-      !path.startsWith('/login') &&
-      !path.startsWith('/kulino/') &&
-      authExpiredHandler &&
-      !authExpiredNotified
-    ) {
-      authExpiredNotified = true
-      authExpiredHandler()
+    if (res.status === 401 && !path.startsWith('/login') && !path.startsWith('/kulino/')) {
+      triggerAuthExpired()
     }
     const err = await res.json().catch(() => ({}))
     const fallback =
@@ -117,6 +133,9 @@ export async function downloadSiadinPdf(path: string, filename: string, token: s
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!res.ok) {
+    if (res.status === 401) {
+      triggerAuthExpired()
+    }
     const err = await res.json().catch(() => ({}))
     throw new Error((err as { error?: string }).error ?? `Gagal mengunduh PDF (${res.status})`)
   }
@@ -177,16 +196,19 @@ export async function kulinoFetchFileBlob(fileUrl: string, kulinoToken: string):
   return res.blob()
 }
 
-export async function kulinoSubmitAssign(
+export async function kulinoSubmitAssignFiles(
   assignId: number,
-  file: File,
+  items: { file: File; filename: string }[],
   submitFinal: boolean,
   kulinoToken: string
 ) {
   const form = new FormData()
   form.append('assignid', String(assignId))
   form.append('submit', submitFinal ? '1' : '0')
-  form.append('file', file)
+  for (const it of items) {
+    form.append('files', it.file)
+    form.append('filenames', it.filename.trim() || it.file.name)
+  }
   const res = await fetch(`${API_BASE}/kulino/assign-submit`, {
     method: 'POST',
     headers: { 'X-Kulino-Token': kulinoToken },
@@ -194,9 +216,18 @@ export async function kulinoSubmitAssign(
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    throw new Error((err as any).error ?? `gagal mengirim tugas (${res.status})`)
+    throw new Error((err as { error?: string }).error ?? `gagal mengirim tugas (${res.status})`)
   }
   return res.json() as Promise<{ status: boolean; itemid: number }>
+}
+
+export async function kulinoSubmitAssign(
+  assignId: number,
+  file: File,
+  submitFinal: boolean,
+  kulinoToken: string
+) {
+  return kulinoSubmitAssignFiles(assignId, [{ file, filename: file.name }], submitFinal, kulinoToken)
 }
 
 export const ENDPOINTS = [

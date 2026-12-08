@@ -282,21 +282,7 @@ func LoginViaSantun(ctx context.Context, username, password string) (*LoginResul
 	}, nil
 }
 
-func (c *Client) Call(ctx context.Context, wsFunction string, params map[string]string) (interface{}, error) {
-	u, _ := url.Parse(kulinoBaseURL + "/webservice/rest/server.php")
-	q := u.Query()
-	q.Set("wstoken", c.token)
-	q.Set("wsfunction", wsFunction)
-	q.Set("moodlewsrestformat", "json")
-	for k, v := range params {
-		q.Set(k, v)
-	}
-	u.RawQuery = q.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) decodeWSResponse(req *http.Request) (interface{}, error) {
 	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -316,6 +302,38 @@ func (c *Client) Call(ctx context.Context, wsFunction string, params map[string]
 		}
 	}
 	return out, nil
+}
+
+func (c *Client) buildWSParams(wsFunction string, params map[string]string) url.Values {
+	q := url.Values{}
+	q.Set("wstoken", c.token)
+	q.Set("wsfunction", wsFunction)
+	q.Set("moodlewsrestformat", "json")
+	for k, v := range params {
+		q.Set(k, v)
+	}
+	return q
+}
+
+func (c *Client) Call(ctx context.Context, wsFunction string, params map[string]string) (interface{}, error) {
+	u, _ := url.Parse(kulinoBaseURL + "/webservice/rest/server.php")
+	u.RawQuery = c.buildWSParams(wsFunction, params).Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	return c.decodeWSResponse(req)
+}
+
+func (c *Client) CallPost(ctx context.Context, wsFunction string, params map[string]string) (interface{}, error) {
+	form := c.buildWSParams(wsFunction, params).Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kulinoBaseURL+"/webservice/rest/server.php", strings.NewReader(form))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return c.decodeWSResponse(req)
 }
 
 func (c *Client) GetSiteInfo(ctx context.Context) (map[string]interface{}, error) {
@@ -370,9 +388,14 @@ func (c *Client) DownloadFile(ctx context.Context, rawURL string) ([]byte, strin
 	return data, ct, filename, nil
 }
 
-func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byte) (int, error) {
+func (c *Client) UploadFileToDraft(ctx context.Context, itemID int, filename string, fileData []byte) (int, error) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
+	if itemID > 0 {
+		if err := mw.WriteField("itemid", strconv.Itoa(itemID)); err != nil {
+			return 0, err
+		}
+	}
 	fw, err := mw.CreateFormFile("file_1", filename)
 	if err != nil {
 		return 0, err
@@ -385,6 +408,9 @@ func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byt
 	}
 
 	uploadURL := fmt.Sprintf("%s/webservice/upload.php?token=%s", kulinoBaseURL, url.QueryEscape(c.token))
+	if itemID > 0 {
+		uploadURL += "&itemid=" + strconv.Itoa(itemID)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, uploadURL, &body)
 	if err != nil {
 		return 0, err
@@ -417,21 +443,49 @@ func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byt
 	return uploaded[0].ItemID, nil
 }
 
+func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byte) (int, error) {
+	return c.UploadFileToDraft(ctx, 0, filename, fileData)
+}
+
+func (c *Client) GetUnusedDraftItemID(ctx context.Context) (int, error) {
+	res, err := c.Call(ctx, "core_files_get_unused_draft_itemid", nil)
+	if err != nil {
+		return 0, err
+	}
+	m, ok := res.(map[string]interface{})
+	if !ok {
+		return 0, errors.New("invalid draft itemid response")
+	}
+	if v, ok := m["itemid"].(float64); ok && v > 0 {
+		return int(v), nil
+	}
+	return 0, errors.New("gagal membuat area draft kosong")
+}
+
+func (c *Client) FinalizeAssignmentSubmission(ctx context.Context, assignID int) error {
+	submitParams := map[string]string{
+		"assignmentid":              strconv.Itoa(assignID),
+		"acceptsubmissionstatement": "1",
+	}
+	_, err := c.CallPost(ctx, "mod_assign_submit_for_grading", submitParams)
+	return err
+}
+
 func (c *Client) SaveAssignmentSubmission(ctx context.Context, assignID, itemID int, submit bool) error {
 	params := map[string]string{
 		"assignmentid":                  strconv.Itoa(assignID),
 		"plugindata[files_filemanager]": strconv.Itoa(itemID),
 	}
-	if _, err := c.Call(ctx, "mod_assign_save_submission", params); err != nil {
+	if _, err := c.CallPost(ctx, "mod_assign_save_submission", params); err != nil {
 		return err
 	}
 	if submit {
-		submitParams := map[string]string{
-			"assignmentid":              strconv.Itoa(assignID),
-			"acceptsubmissionstatement": "1",
-		}
-		if _, err := c.Call(ctx, "mod_assign_submit_for_grading", submitParams); err != nil {
-			return err
+		if err := c.FinalizeAssignmentSubmission(ctx, assignID); err != nil {
+			msg := strings.ToLower(err.Error())
+			// Some assignments without draft confirmation auto-submit on save and reject submit_for_grading
+			if !strings.Contains(msg, "nothing was submitted") && !strings.Contains(msg, "already") {
+				return err
+			}
 		}
 	}
 	return nil
@@ -439,11 +493,62 @@ func (c *Client) SaveAssignmentSubmission(ctx context.Context, assignID, itemID 
 
 func (c *Client) SaveOnlineTextSubmission(ctx context.Context, assignID int, htmlText string) error {
 	params := map[string]string{
-		"assignmentid":                         strconv.Itoa(assignID),
-		"plugindata[onlinetext_editor][text]":  htmlText,
+		"assignmentid":                          strconv.Itoa(assignID),
+		"plugindata[onlinetext_editor][text]":   htmlText,
 		"plugindata[onlinetext_editor][format]": "1",
 		"plugindata[onlinetext_editor][itemid]": "0",
 	}
-	_, err := c.Call(ctx, "mod_assign_save_submission", params)
+	_, err := c.CallPost(ctx, "mod_assign_save_submission", params)
+	return err
+}
+
+func (c *Client) RemoveAssignmentSubmission(ctx context.Context, assignID int) error {
+	emptyDraftID, err := c.GetUnusedDraftItemID(ctx)
+	if err != nil {
+		return err
+	}
+	aidStr := strconv.Itoa(assignID)
+	draftStr := strconv.Itoa(emptyDraftID)
+
+	attempts := []map[string]string{
+		{
+			"assignmentid":                          aidStr,
+			"plugindata[files_filemanager]":         draftStr,
+			"plugindata[onlinetext_editor][text]":   "",
+			"plugindata[onlinetext_editor][format]": "1",
+			"plugindata[onlinetext_editor][itemid]": "0",
+		},
+		{
+			"assignmentid":                  aidStr,
+			"plugindata[files_filemanager]": draftStr,
+		},
+		{
+			"assignmentid":                          aidStr,
+			"plugindata[onlinetext_editor][text]":   "",
+			"plugindata[onlinetext_editor][format]": "1",
+			"plugindata[onlinetext_editor][itemid]": "0",
+		},
+	}
+
+	var lastErr error
+	for _, params := range attempts {
+		if _, err := c.CallPost(ctx, "mod_assign_save_submission", params); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+	}
+	return lastErr
+}
+
+func (c *Client) UpdateActivityCompletion(ctx context.Context, cmid int, completed bool) error {
+	val := "0"
+	if completed {
+		val = "1"
+	}
+	_, err := c.CallPost(ctx, "core_completion_update_activity_completion_status_manually", map[string]string{
+		"cmid":      strconv.Itoa(cmid),
+		"completed": val,
+	})
 	return err
 }

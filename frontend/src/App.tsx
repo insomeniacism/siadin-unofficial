@@ -1,8 +1,8 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
-import { clearApiCache, resetAuthExpiredGuard, setAuthExpiredHandler } from './api'
+import { clearApiCache, isJwtExpired, resetAuthExpiredGuard, setAuthExpiredHandler } from './api'
 import { LoginPage } from './LoginPage'
 
 const Dashboard = lazy(() =>
@@ -27,8 +27,21 @@ function readInitialTab(): string {
   return tab || 'overview'
 }
 
+function readValidStoredToken(): string {
+  const saved = localStorage.getItem('siadin_token') ?? ''
+  if (!saved || isJwtExpired(saved)) {
+    if (saved) {
+      localStorage.removeItem('siadin_token')
+      localStorage.removeItem('kulino_token')
+      localStorage.removeItem('kulino_userid')
+    }
+    return ''
+  }
+  return saved
+}
+
 export default function App() {
-  const [token, setToken] = useState(localStorage.getItem('siadin_token') ?? '')
+  const [token, setToken] = useState(readValidStoredToken)
   const [showDocs, setShowDocs] = useState(() => window.location.pathname === '/docs')
 
   useEffect(() => {
@@ -45,19 +58,32 @@ export default function App() {
     localStorage.removeItem('kulino_token')
     localStorage.removeItem('kulino_userid')
     setToken('')
+    if (window.location.search || window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/')
+    }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!token) {
       setAuthExpiredHandler(null)
       return
     }
     setAuthExpiredHandler(() => {
       clearSession()
-      toast.error('Sesi SIADIN telah berakhir. Silakan login kembali.')
+      toast.error('Sesi login telah berakhir. Silakan masuk kembali.')
     })
     return () => setAuthExpiredHandler(null)
   }, [token, clearSession])
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'siadin_token' && !e.newValue) {
+        clearSession()
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [clearSession])
 
   function openDocs() {
     window.history.pushState({}, '', '/docs')
@@ -82,9 +108,6 @@ export default function App() {
   function handleLogout() {
     resetAuthExpiredGuard()
     clearSession()
-    if (window.location.search || window.location.pathname !== '/') {
-      window.history.replaceState({}, '', '/')
-    }
   }
 
   if (!token && showDocs) {

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -320,15 +321,131 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"status": true})
+	case "/kulino/assign-remove":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		token := getKulinoToken(r)
+		if token == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+			return
+		}
+		var body struct {
+			AssignID int `json:"assignid"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AssignID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "assignid is required"})
+			return
+		}
+		if err := kulino.NewClient(token).RemoveAssignmentSubmission(r.Context(), body.AssignID); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": true})
+	case "/kulino/assign-finalize":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		token := getKulinoToken(r)
+		if token == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+			return
+		}
+		var body struct {
+			AssignID int `json:"assignid"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AssignID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "assignid is required"})
+			return
+		}
+		if err := kulino.NewClient(token).FinalizeAssignmentSubmission(r.Context(), body.AssignID); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": true})
+	case "/kulino/completion":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		token := getKulinoToken(r)
+		if token == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing X-Kulino-Token"})
+			return
+		}
+		var body struct {
+			CMID      int  `json:"cmid"`
+			Completed bool `json:"completed"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.CMID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cmid is required"})
+			return
+		}
+		if err := kulino.NewClient(token).UpdateActivityCompletion(r.Context(), body.CMID, body.Completed); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": true})
+	case "/kulino/assign-comments":
+		cmid := r.URL.Query().Get("cmid")
+		itemID := r.URL.Query().Get("itemid")
+		if cmid == "" || itemID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cmid and itemid are required"})
+			return
+		}
+		handleKulinoWS(w, r, "core_comment_get_comments", map[string]string{
+			"contextlevel": "module",
+			"instanceid":   cmid,
+			"component":    "assignsubmission_comments",
+			"itemid":       itemID,
+			"area":         "submission_comments",
+			"page":         "0",
+		})
+	case "/kulino/assign-comment":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var body struct {
+			CMID    int    `json:"cmid"`
+			ItemID  int    `json:"itemid"`
+			Content string `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.CMID <= 0 || body.ItemID <= 0 || strings.TrimSpace(body.Content) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cmid, itemid, and content are required"})
+			return
+		}
+		handleKulinoWS(w, r, "core_comment_add_comments", map[string]string{
+			"comments[0][contextlevel]": "module",
+			"comments[0][instanceid]":   strconv.Itoa(body.CMID),
+			"comments[0][component]":    "assignsubmission_comments",
+			"comments[0][itemid]":       strconv.Itoa(body.ItemID),
+			"comments[0][area]":         "submission_comments",
+			"comments[0][content]":      strings.TrimSpace(body.Content),
+		})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	}
 }
 
+func getBearerToken(r *http.Request) string {
+	return strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+}
+
 func handleProxy(w http.ResponseWriter, r *http.Request, fn func(*siadin.Client, context.Context) (interface{}, error)) {
+	if getBearerToken(r) == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Sesi login tidak ditemukan. Silakan masuk kembali."})
+		return
+	}
 	client := getClient(r)
 	data, err := fn(client, r.Context())
 	if err != nil {
+		if errors.Is(err, siadin.ErrUnauthorized) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -336,15 +453,21 @@ func handleProxy(w http.ResponseWriter, r *http.Request, fn func(*siadin.Client,
 }
 
 func handleDownload(w http.ResponseWriter, r *http.Request, filename string, fn func(*siadin.Client, context.Context) ([]byte, int, error)) {
+	if getBearerToken(r) == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Sesi login tidak ditemukan. Silakan masuk kembali."})
+		return
+	}
 	client := getClient(r)
 	data, status, err := fn(client, r.Context())
 	if err != nil {
+		if status == http.StatusUnauthorized || errors.Is(err, siadin.ErrUnauthorized) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": siadin.ErrUnauthorized.Error()})
+			return
+		}
 		if status == 0 {
 			status = http.StatusInternalServerError
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		w.Write([]byte(err.Error()))
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
@@ -472,24 +595,61 @@ func handleKulinoAssignSubmit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid assignid"})
 		return
 	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file is required"})
-		return
-	}
-	defer file.Close()
 
-	fileBytes, err := io.ReadAll(file)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
 	c := kulino.NewClient(token)
-	itemID, err := c.UploadFile(r.Context(), header.Filename, fileBytes)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+	itemID := 0
+
+	headers := r.MultipartForm.File["files"]
+	customNames := r.MultipartForm.Value["filenames"]
+	if len(headers) > 0 {
+		for idx, fh := range headers {
+			f, err := fh.Open()
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			fileBytes, readErr := io.ReadAll(f)
+			f.Close()
+			if readErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": readErr.Error()})
+				return
+			}
+			name := fh.Filename
+			if idx < len(customNames) && strings.TrimSpace(customNames[idx]) != "" {
+				name = strings.TrimSpace(customNames[idx])
+			}
+			uploadedID, err := c.UploadFileToDraft(r.Context(), itemID, name, fileBytes)
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+				return
+			}
+			if itemID == 0 {
+				itemID = uploadedID
+			}
+		}
+	} else {
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file is required"})
+			return
+		}
+		fileBytes, readErr := io.ReadAll(file)
+		file.Close()
+		if readErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": readErr.Error()})
+			return
+		}
+		name := header.Filename
+		if custom := strings.TrimSpace(r.FormValue("filename")); custom != "" {
+			name = custom
+		}
+		itemID, err = c.UploadFileToDraft(r.Context(), 0, name, fileBytes)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
 	}
+
 	submitFinal := r.FormValue("submit") == "1"
 	if err := c.SaveAssignmentSubmission(r.Context(), assignID, itemID, submitFinal); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})

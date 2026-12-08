@@ -28,7 +28,6 @@ import {
   Plus,
   Search,
   Sparkles,
-  Upload,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -50,6 +49,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import {
+  KulinoAssignPanel,
+  type KulinoAssignStatus,
+  type KulinoAssignment,
+} from '@/components/kulino-assign-panel'
 import { RichHtml } from '@/components/rich-html'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -68,7 +72,6 @@ import {
   kulinoGet,
   kulinoLogin,
   kulinoPost,
-  kulinoSubmitAssign,
 } from '@/api'
 import { KULINO_ACCENTS, courseColorIndex } from '@/lib/course-colors'
 import {
@@ -108,33 +111,6 @@ type KulinoNotification = {
   timecreated?: number
   read?: boolean
   contexturl?: string
-}
-
-type KulinoAssignment = {
-  id: number
-  cmid: number
-  name: string
-  intro?: string
-  duedate?: number
-  introattachments?: KulinoContentItem[]
-}
-
-type KulinoAssignStatus = {
-  lastattempt?: {
-    submission?: {
-      status?: string
-      timemodified?: number
-      plugins?: {
-        type?: string
-        fileareas?: { files?: KulinoContentItem[] }[]
-        editorfields?: { text?: string }[]
-      }[]
-    }
-    graded?: boolean
-  }
-  feedback?: {
-    gradefordisplay?: string
-  }
 }
 
 type KulinoDiscussion = {
@@ -273,10 +249,7 @@ export function KulinoView({
 
   const [assignDetail, setAssignDetail] = useState<KulinoAssignment | null>(null)
   const [assignStatus, setAssignStatus] = useState<KulinoAssignStatus | null>(null)
-  const [assignMode, setAssignMode] = useState<'file' | 'text'>('file')
-  const [uploadFile, setUploadFile] = useState<File | null>(null)
-  const [onlineText, setOnlineText] = useState('')
-  const [submittingAssign, setSubmittingAssign] = useState(false)
+  const [togglingCompletionId, setTogglingCompletionId] = useState<number | null>(null)
 
   const [forumPosts, setForumPosts] = useState<KulinoDiscussion[]>([])
   const [activeDiscussionId, setActiveDiscussionId] = useState<number | null>(null)
@@ -599,9 +572,6 @@ export function KulinoView({
     setActiveContentIdx(0)
     setAssignDetail(null)
     setAssignStatus(null)
-    setAssignMode('file')
-    setUploadFile(null)
-    setOnlineText('')
     setForumPosts([])
     setActiveDiscussionId(null)
     setDiscussionReplies([])
@@ -661,47 +631,60 @@ export function KulinoView({
     }
   }
 
-  async function handleAssignSubmit(submitFinal: boolean) {
+  async function refreshActiveAssignStatus() {
     const aid = assignDetail?.id ?? activeModule?.instance
     if (!aid) return
+    clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${aid}`)
+    const res = await kulinoGet<{ data: KulinoAssignStatus }>(
+      `/kulino/assign-status?assignid=${aid}`,
+      token
+    )
+    setAssignStatus(res.data ?? null)
+  }
 
-    if (assignMode === 'text') {
-      if (!onlineText.trim()) return
-      setSubmittingAssign(true)
-      try {
-        await kulinoPost('/kulino/assign-submit-text', { assignid: aid, text: onlineText.trim() }, token)
-        toast.success('Jawaban teks tugas berhasil disimpan')
-        clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${aid}`)
-        const res = await kulinoGet<{ data: KulinoAssignStatus }>(
-          `/kulino/assign-status?assignid=${aid}`,
-          token
-        )
-        setAssignStatus(res.data ?? null)
-        setOnlineText('')
-      } catch (err) {
-        toast.error((err as Error).message)
-      } finally {
-        setSubmittingAssign(false)
-      }
-      return
-    }
-
-    if (!uploadFile) return
-    setSubmittingAssign(true)
+  async function handleToggleCompletion(mod: KulinoModule) {
+    if (!selectedCourse) return
+    const nextCompleted = (mod.completiondata?.state ?? 0) === 0
+    setTogglingCompletionId(mod.id)
     try {
-      await kulinoSubmitAssign(aid, uploadFile, submitFinal, token)
-      toast.success(submitFinal ? 'Tugas berhasil dikumpulkan' : 'Draft tugas berhasil disimpan')
-      clearApiCache(`kulino:${token}:/kulino/assign-status?assignid=${aid}`)
-      const res = await kulinoGet<{ data: KulinoAssignStatus }>(
-        `/kulino/assign-status?assignid=${aid}`,
-        token
-      )
-      setAssignStatus(res.data ?? null)
-      setUploadFile(null)
+      await kulinoPost('/kulino/completion', { cmid: mod.id, completed: nextCompleted }, token)
+      setCourseSections((prev) => ({
+        ...prev,
+        [selectedCourse.id]: (prev[selectedCourse.id] ?? []).map((sec) => ({
+          ...sec,
+          modules: sec.modules?.map((m) =>
+            m.id === mod.id
+              ? {
+                  ...m,
+                  completiondata: {
+                    ...m.completiondata,
+                    state: nextCompleted ? 1 : 0,
+                    timecompleted: nextCompleted ? Math.floor(Date.now() / 1000) : 0,
+                  },
+                }
+              : m
+          ),
+        })),
+      }))
+      if (activeModule?.id === mod.id) {
+        setActiveModule((prev) =>
+          prev
+            ? {
+                ...prev,
+                completiondata: {
+                  ...prev.completiondata,
+                  state: nextCompleted ? 1 : 0,
+                },
+              }
+            : prev
+        )
+      }
+      clearApiCache(`kulino:${token}:/kulino/course-contents?courseid=${selectedCourse.id}`)
+      toast.success(nextCompleted ? 'Aktivitas ditandai selesai' : 'Tanda selesai dibatalkan')
     } catch (err) {
-      toast.error((err as Error).message)
+      toast.error((err as Error).message || 'Gagal memperbarui status aktivitas')
     } finally {
-      setSubmittingAssign(false)
+      setTogglingCompletionId(null)
     }
   }
 
@@ -831,17 +814,6 @@ export function KulinoView({
       (g) => g.itemtype === 'course'
     )
 
-    const subStatus = assignStatus?.lastattempt?.submission?.status
-    const submittedFiles =
-      assignStatus?.lastattempt?.submission?.plugins?.flatMap(
-        (p) => p.fileareas?.flatMap((f) => f.files ?? []) ?? []
-      ) ?? []
-    const submittedOnlineText =
-      assignStatus?.lastattempt?.submission?.plugins
-        ?.flatMap((p) => p.editorfields?.map((ef) => ef.text ?? '') ?? [])
-        .filter(Boolean)
-        .join('\n') ?? ''
-
     const navigableMods = allMods.filter((m) => m.modname !== 'quiz' && m.modname !== 'url')
     const activeModIndex = activeModule
       ? navigableMods.findIndex((m) => m.id === activeModule.id)
@@ -948,16 +920,34 @@ export function KulinoView({
                 </div>
               </div>
 
-              {activeModule.modname === 'assign' && activeAssignMeta?.duedate ? (
-                <div className="flex shrink-0 flex-col items-start gap-0.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 sm:items-end">
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Batas Pengumpulan
-                  </span>
-                  <span className="text-sm font-semibold">
-                    {formatUnix(activeAssignMeta.duedate)}
-                  </span>
-                </div>
-              ) : null}
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {activeModule.completion === 1 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={(activeModule.completiondata?.state ?? 0) > 0 ? 'secondary' : 'outline'}
+                    disabled={togglingCompletionId === activeModule.id}
+                    onClick={() => handleToggleCompletion(activeModule)}
+                  >
+                    {togglingCompletionId === activeModule.id ? (
+                      <Loader2 className="animate-spin" data-icon="inline-start" />
+                    ) : (
+                      <CheckCircle2 data-icon="inline-start" />
+                    )}
+                    {(activeModule.completiondata?.state ?? 0) > 0 ? 'Selesai' : 'Tandai Selesai'}
+                  </Button>
+                )}
+                {activeModule.modname === 'assign' && activeAssignMeta?.duedate ? (
+                  <div className="flex shrink-0 flex-col items-start gap-0.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 sm:items-end">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Batas Pengumpulan
+                    </span>
+                    <span className="text-sm font-semibold">
+                      {formatUnix(activeAssignMeta.duedate)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
             </CardContent>
           </Card>
 
@@ -1156,140 +1146,21 @@ export function KulinoView({
               </div>
 
               <div className="lg:col-span-5">
-                <Card className="lg:sticky lg:top-6">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <CardTitle className="text-base">Pengumpulan Tugas</CardTitle>
-                      <Badge variant={subStatus === 'submitted' ? 'secondary' : 'outline'}>
-                        {subStatus === 'submitted'
-                          ? 'Sudah Dikumpulkan'
-                          : subStatus === 'draft'
-                            ? 'Draft'
-                            : 'Belum Dikumpulkan'}
-                      </Badge>
-                    </div>
-                    {assignStatus?.feedback?.gradefordisplay && (
-                      <CardDescription>
-                        Nilai: {htmlToPlainText(assignStatus.feedback.gradefordisplay)}
-                      </CardDescription>
-                    )}
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-3">
-                    {submittedFiles.length > 0 && (
-                      <div className="flex flex-col gap-1.5">
-                        <p className="text-xs text-muted-foreground">File terkumpul:</p>
-                        {submittedFiles.map((f, i) => (
-                          <div
-                            key={i}
-                            className="flex items-center justify-between rounded-md border px-3 py-1.5 text-xs"
-                          >
-                            <span className="truncate">{f.filename}</span>
-                            {f.fileurl && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDownloadFile(f)}
-                              >
-                                <Download />
-                              </Button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {submittedOnlineText && (
-                      <div className="flex flex-col gap-1.5 rounded-md border bg-muted/35 p-3">
-                        <p className="text-xs font-medium text-muted-foreground">
-                          Jawaban Teks Terkumpul:
-                        </p>
-                        <RichHtml html={submittedOnlineText} className="text-xs" />
-                      </div>
-                    )}
-
-                    <Separator />
-
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={assignMode === 'file' ? 'secondary' : 'outline'}
-                        onClick={() => setAssignMode('file')}
-                      >
-                        Upload File
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={assignMode === 'text' ? 'secondary' : 'outline'}
-                        onClick={() => setAssignMode('text')}
-                      >
-                        Teks Online
-                      </Button>
-                    </div>
-
-                    {assignMode === 'file' ? (
-                      <FieldGroup>
-                        <Field>
-                          <FieldLabel htmlFor="assign-file">Upload File Tugas</FieldLabel>
-                          <Input
-                            id="assign-file"
-                            type="file"
-                            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                          />
-                        </Field>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            disabled={!uploadFile || submittingAssign}
-                            onClick={() => handleAssignSubmit(true)}
-                          >
-                            {submittingAssign ? (
-                              <Loader2 className="animate-spin" data-icon="inline-start" />
-                            ) : (
-                              <Upload data-icon="inline-start" />
-                            )}
-                            Kumpulkan Tugas
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!uploadFile || submittingAssign}
-                            onClick={() => handleAssignSubmit(false)}
-                          >
-                            Simpan Draft
-                          </Button>
-                        </div>
-                      </FieldGroup>
-                    ) : (
-                      <FieldGroup>
-                        <Field>
-                          <FieldLabel htmlFor="assign-text">Jawaban Teks Online</FieldLabel>
-                          <textarea
-                            id="assign-text"
-                            rows={6}
-                            value={onlineText}
-                            onChange={(e) => setOnlineText(e.target.value)}
-                            placeholder="Tulis jawaban tugas secara langsung..."
-                            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-                          />
-                        </Field>
-                        <Button
-                          size="sm"
-                          disabled={!onlineText.trim() || submittingAssign}
-                          onClick={() => handleAssignSubmit(true)}
-                        >
-                          {submittingAssign ? (
-                            <Loader2 className="animate-spin" data-icon="inline-start" />
-                          ) : (
-                            <Upload data-icon="inline-start" />
-                          )}
-                          Simpan Jawaban Teks
-                        </Button>
-                      </FieldGroup>
-                    )}
-                  </CardContent>
-                </Card>
+                {(assignDetail?.id ?? activeModule.instance) ? (
+                  <KulinoAssignPanel
+                    token={token}
+                    assignId={assignDetail?.id ?? (activeModule.instance as number)}
+                    cmid={activeModule.id}
+                    courseTitle={cleaned.title}
+                    courseCode={krsInfo?.kdmk || cleaned.code || selectedCourse.shortname}
+                    assignName={activeModule.name}
+                    nim={defaultUsername || username}
+                    assignDetail={assignDetail}
+                    assignStatus={assignStatus}
+                    onRefreshStatus={refreshActiveAssignStatus}
+                    onDownloadFile={handleDownloadFile}
+                  />
+                ) : null}
               </div>
             </div>
           )}
@@ -1481,21 +1352,40 @@ export function KulinoView({
               <span className="text-xs text-muted-foreground">{meta.label}</span>
             </div>
           </div>
-          {isExternalOnly ? (
-            mod.url && (
-              <Button variant="outline" size="sm" asChild>
-                <a href={mod.url} target="_blank" rel="noreferrer">
-                  <ExternalLink data-icon="inline-start" />
-                  Buka di Kulino
-                </a>
+          <div className="flex shrink-0 items-center gap-2">
+            {mod.completion === 1 && (
+              <Button
+                type="button"
+                variant={(mod.completiondata?.state ?? 0) > 0 ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-8 px-2.5 text-xs"
+                disabled={togglingCompletionId === mod.id}
+                onClick={() => handleToggleCompletion(mod)}
+              >
+                {togglingCompletionId === mod.id ? (
+                  <Loader2 className="mr-1 size-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="mr-1 size-3.5" />
+                )}
+                {(mod.completiondata?.state ?? 0) > 0 ? 'Selesai' : 'Tandai'}
               </Button>
-            )
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => openModuleInApp(mod)}>
-              <Eye data-icon="inline-start" />
-              Lihat
-            </Button>
-          )}
+            )}
+            {isExternalOnly ? (
+              mod.url && (
+                <Button variant="outline" size="sm" asChild>
+                  <a href={mod.url} target="_blank" rel="noreferrer">
+                    <ExternalLink data-icon="inline-start" />
+                    Buka di Kulino
+                  </a>
+                </Button>
+              )
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => openModuleInApp(mod)}>
+                <Eye data-icon="inline-start" />
+                Lihat
+              </Button>
+            )}
+          </div>
         </div>
       )
     }
