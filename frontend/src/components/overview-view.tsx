@@ -604,7 +604,7 @@ export function OverviewView({
                 Jadwal kuliah mingguan dari KRS aktif dan kalender akademik UDINUS
               </CardDescription>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
               <TabsList>
                 <TabsTrigger value="weekly">Jadwal Mingguan</TabsTrigger>
                 <TabsTrigger value="calendar">Kalender Akademik</TabsTrigger>

@@ -441,7 +441,7 @@ export function ProfileView({
         />
       ) : (
         <Tabs defaultValue="biodata" className="w-full">
-          <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+          <TabsList className="w-full sm:w-fit">
             <TabsTrigger value="biodata">Biodata &amp; Alamat</TabsTrigger>
             {Boolean(body.dosen || body.npp_dosen || body.email_dosen || body.wa_dosen || body.hp_dosen) && (
               <TabsTrigger value="wali">Dosen Wali</TabsTrigger>
@@ -1634,7 +1634,7 @@ export function PengumumanView({
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+        <TabsList className="w-full sm:w-fit">
           <TabsTrigger value="semua">
             Semua ({filteredDosen.length + filteredInfo.length + filteredAkdmk.length})
           </TabsTrigger>
@@ -1832,8 +1832,68 @@ export function KrsView({
           icon={FileTextIcon}
         />
       ) : (
-        <Card>
-          <CardContent className="pt-6">
+        <Card className="py-3 md:py-6">
+          <CardContent className="px-3 md:px-6">
+            {/* Mobile stacked cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {rows.map((r, i) => {
+                const schedules = formatSchedules(r)
+                const pct =
+                  r.prsn_hadir !== null && r.prsn_hadir !== undefined
+                    ? Number(r.prsn_hadir)
+                    : null
+                return (
+                  <div key={i} className="flex flex-col gap-2.5 rounded-lg border p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium leading-snug break-words">{str(r.nmmk)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {str(r.kdmk)} · Kelas {str(r.klpk)}
+                        </p>
+                      </div>
+                      {pct !== null && (
+                        <Badge
+                          variant={pct >= 75 ? 'secondary' : 'destructive'}
+                          className="shrink-0 tabular-nums"
+                        >
+                          {pct.toFixed(0)}%
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="tabular-nums">
+                        {str(r.sks)} SKS
+                      </Badge>
+                      <Badge variant="outline">{str(r.tp)}</Badge>
+                      {Number(r.open_class) === 1 && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          Open Class
+                        </Badge>
+                      )}
+                    </div>
+                    {schedules.length > 0 && (
+                      <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                        {schedules.map((s, idx) => (
+                          <span key={idx}>{s}</span>
+                        ))}
+                      </div>
+                    )}
+                    {onOpenKulinoCourse && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        onClick={() => onOpenKulinoCourse(str(r.kdmk, ''))}
+                      >
+                        Buka di Kulino
+                      </Button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -1907,6 +1967,7 @@ export function KrsView({
                 })}
               </TableBody>
             </Table>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -1979,6 +2040,54 @@ export function KhsView({ data, token }: { data: unknown; token?: string }) {
             <CardDescription>{matkul.length} mata kuliah semester ini</CardDescription>
           </CardHeader>
           <CardContent>
+            {/* Mobile stacked cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {matkul.map((m, i) => (
+                <div key={i} className="flex flex-col gap-2.5 rounded-lg border p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium leading-snug break-words">{str(m.nmmk)}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {str(m.kdmk)} · {str(m.klpk)} · {str(m.sks)} SKS
+                      </p>
+                    </div>
+                    <Badge variant="secondary" className="shrink-0 text-sm font-semibold tabular-nums">
+                      {str(m.nakh)}
+                    </Badge>
+                  </div>
+                  {Boolean(m.nama_dosen) && (
+                    <p className="text-xs break-words text-muted-foreground">{str(m.nama_dosen)}</p>
+                  )}
+                  <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/40 p-2 text-center">
+                    {(
+                      [
+                        ['Tugas', m.n_tgs],
+                        ['UTS', m.n_uts],
+                        ['UAS', m.n_uas],
+                      ] as const
+                    ).map(([label, val]) => (
+                      <div key={label} className="flex flex-col">
+                        <span className="text-[11px] text-muted-foreground">{label}</span>
+                        <span className="text-sm font-medium tabular-nums">{str(val)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {Boolean(m.sts || m.ket_uts || m.ket_uas) && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      {m.sts ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          {String(m.sts)}
+                        </Badge>
+                      ) : null}
+                      {m.ket_uts ? <span>UTS: {String(m.ket_uts)}</span> : null}
+                      {m.ket_uas ? <span>UAS: {String(m.ket_uas)}</span> : null}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -2033,6 +2142,7 @@ export function KhsView({ data, token }: { data: unknown; token?: string }) {
                 ))}
               </TableBody>
             </Table>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -2177,8 +2287,69 @@ export function JadwalUjianView({
           icon={CalendarIcon}
         />
       ) : (
-        <Card>
-          <CardContent className="pt-6">
+        <Card className="py-3 md:py-6">
+          <CardContent className="px-3 md:px-6">
+            {/* Mobile stacked cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {rows.map((r, i) => {
+                const teori = [r.t_tglhari, r.t_jam].filter(Boolean).join(' · ')
+                const praktek = [r.p_tglhari, r.p_jam].filter(Boolean).join(' · ')
+                const ruangKursi = [
+                  r.ruang ? String(r.ruang) : '',
+                  r.no_kursi ? `Kursi ${String(r.no_kursi)}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                const allow = r.allow_uji
+                return (
+                  <div key={i} className="flex flex-col gap-2.5 rounded-lg border p-3.5">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="min-w-0">
+                        <p className="font-medium leading-snug break-words">{str(r.nmmk)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {[
+                            r.kdmk ? String(r.kdmk) : '',
+                            r.klpk ? String(r.klpk) : '',
+                            r.sks ? `${String(r.sks)} SKS` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </p>
+                      </div>
+                      <div>
+                        {allow === null || allow === undefined ? (
+                          <Badge variant="outline">Menunggu</Badge>
+                        ) : (
+                          <StatusBadge ok={Number(allow)}>
+                            {Number(allow) ? 'Diizinkan' : 'Belum Memenuhi'}
+                          </StatusBadge>
+                        )}
+                      </div>
+                    </div>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                      <dt className="text-muted-foreground">Teori</dt>
+                      <dd className="break-words">{teori || 'Belum dijadwalkan'}</dd>
+                      {praktek && (
+                        <>
+                          <dt className="text-muted-foreground">Praktek</dt>
+                          <dd className="break-words">{praktek}</dd>
+                        </>
+                      )}
+                      <dt className="text-muted-foreground">Ruang</dt>
+                      <dd className="break-words font-medium">{ruangKursi || '—'}</dd>
+                      {r.prsn_hadir !== null && r.prsn_hadir !== undefined && (
+                        <>
+                          <dt className="text-muted-foreground">Kehadiran</dt>
+                          <dd className="tabular-nums">{Number(r.prsn_hadir).toFixed(0)}%</dd>
+                        </>
+                      )}
+                    </dl>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -2242,6 +2413,7 @@ export function JadwalUjianView({
                 })}
               </TableBody>
             </Table>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -2514,6 +2686,33 @@ export function TranskripView({ data, token }: { data: unknown; token?: string }
                 Tidak ada mata kuliah yang cocok dengan pencarian.
               </p>
             ) : (
+              <>
+              {/* Mobile compact list */}
+              <ul className="flex flex-col divide-y md:hidden">
+                {filteredRows.map((r, i) => {
+                  const kode = str(r.kdmk ?? r.kode_mk)
+                  const nama = str(r.nmmk ?? r.nama_mk ?? r.matakuliah)
+                  const smt = str(r.smt ?? r.semester ?? r.ta)
+                  const nilai = str(r.nilai ?? r.huruf ?? r.nh ?? r.grade ?? r.nm_nilai)
+                  return (
+                    <li key={`${kode}-${i}`} className="flex items-center gap-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium leading-snug break-words">{nama}</p>
+                        <p className="text-xs text-muted-foreground">
+                          <span className="font-mono">{kode}</span> · {str(r.sks)} SKS · Smt {smt}
+                        </p>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`shrink-0 ${gradeBadgeClass(nilai.trim().toUpperCase())}`}
+                      >
+                        {nilai}
+                      </Badge>
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -2552,6 +2751,8 @@ export function TranskripView({ data, token }: { data: unknown; token?: string }
                   })}
                 </TableBody>
               </Table>
+              </div>
+              </>
             )}
           </CardContent>
         </Card>
@@ -2707,6 +2908,43 @@ export function TagihanView({ data }: { data: unknown }) {
           )}
         </CardHeader>
         <CardContent>
+          {/* Mobile list */}
+          <ul className="flex flex-col divide-y rounded-lg border md:hidden">
+            {KOMPONEN.map(([code, name]) => {
+              const now = num(body[`${code}_sekarang`])
+              const lalu = num(body[`${code}_lalu`])
+              if (now === 0 && lalu === 0) return null
+              return (
+                <li key={code} className="flex flex-col gap-1 px-3 py-2.5 text-sm">
+                  <span className="font-medium">{name}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
+                    <span>Semester ini</span>
+                    <span className="text-foreground tabular-nums">{maskRupiah(now)}</span>
+                  </div>
+                  {lalu > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
+                      <span>Tunggakan</span>
+                      <span className="font-medium text-destructive tabular-nums">{maskRupiah(lalu)}</span>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+            <li className="flex flex-col gap-1 bg-muted/50 px-3 py-2.5 text-sm font-semibold">
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <span>Total Wajib</span>
+                <span className="tabular-nums">{maskRupiah(num(body.tot_wajib))}</span>
+              </div>
+              {num(body.tot_kurang) > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs">
+                  <span>Total Tunggakan</span>
+                  <span className="text-destructive tabular-nums">{maskRupiah(num(body.tot_kurang))}</span>
+                </div>
+              )}
+            </li>
+          </ul>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -2739,6 +2977,7 @@ export function TagihanView({ data }: { data: unknown }) {
               </TableRow>
             </TableBody>
           </Table>
+          </div>
         </CardContent>
       </Card>
 
@@ -3020,8 +3259,44 @@ export function PermohonanSuratView({ data, token }: { data: unknown; token?: st
       ) : allSurat.length === 0 ? (
         <EmptyState title="Belum ada riwayat permohonan surat" icon={FileTextIcon} />
       ) : (
-        <Card>
-          <CardContent className="pt-6">
+        <Card className="py-3 md:py-6">
+          <CardContent className="px-3 md:px-6">
+            {/* Mobile stacked cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {allSurat.map((s, idx) => {
+                const id = str(s.id, '')
+                const letterType = str(s.jenis_surat, 'aktif')
+                const validated = Number(s.status_validasi ?? 0) === 1
+                return (
+                  <div key={id || idx} className="flex flex-col gap-2 rounded-lg border p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium capitalize leading-snug break-words">
+                          {str(s.jenis_surat, 'Surat')}
+                        </p>
+                        <p className="text-xs break-all text-muted-foreground">{str(s.no_surat)}</p>
+                        <p className="text-xs text-muted-foreground">{str(s.tgl_surat)}</p>
+                      </div>
+                      <div className="shrink-0">
+                        <StatusBadge ok={validated}>
+                          {str(s.status, validated ? 'Tervalidasi' : 'Menunggu')}
+                        </StatusBadge>
+                      </div>
+                    </div>
+                    {token && id && validated && (
+                      <PdfDownloadButton
+                        path={`/surat-pdf?id=${encodeURIComponent(id)}&letter_type=${encodeURIComponent(letterType)}`}
+                        filename={`surat-${letterType}-${id}.pdf`}
+                        label="Unduh PDF"
+                        token={token}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -3070,6 +3345,7 @@ export function PermohonanSuratView({ data, token }: { data: unknown; token?: st
                 })}
               </TableBody>
             </Table>
+            </div>
           </CardContent>
         </Card>
       )}

@@ -122,11 +122,11 @@ export function SiteHeader({
   return (
     <>
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear lg:px-6">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
-          <Breadcrumb>
-            <BreadcrumbList>
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
               <BreadcrumbItem className="hidden md:block">
                 <BreadcrumbLink asChild>
                   <button type="button" onClick={onNavigateHome}>
@@ -139,14 +139,14 @@ export function SiteHeader({
                 <span className="text-muted-foreground">{groupTitle}</span>
               </BreadcrumbItem>
               <BreadcrumbSeparator className="hidden sm:block" />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbPage className="truncate">{pageTitle}</BreadcrumbPage>
               </BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {onSelectTab && (
             <Button
               variant="outline"
