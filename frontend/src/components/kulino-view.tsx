@@ -1473,7 +1473,7 @@ export function KulinoView({
               setCourseTab(v as 'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya')
             }
           >
-            <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+            <TabsList className="w-full sm:w-fit">
               <TabsTrigger value="materi">Materi &amp; Topik ({topics.length})</TabsTrigger>
               <TabsTrigger value="tugas">Tugas ({assignMods.length})</TabsTrigger>
               <TabsTrigger value="forum">Forum ({forumMods.length})</TabsTrigger>
@@ -1686,6 +1686,32 @@ export function KulinoView({
                     )}
                   </CardHeader>
                   <CardContent>
+                    {/* Mobile list */}
+                    <ul className="flex flex-col divide-y md:hidden">
+                      {gradesList.map((g) => (
+                        <li key={g.id} className="flex flex-col gap-1 py-2.5">
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="min-w-0 flex-1 text-sm font-medium leading-snug break-words">
+                              {htmlToPlainText(g.itemname ?? '')}
+                            </span>
+                            <span className="shrink-0 text-sm font-semibold tabular-nums">
+                              {htmlToPlainText(g.gradeformatted || '—')}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
+                            <span>Rentang {htmlToPlainText(g.rangeformatted || '—')}</span>
+                            <span className="tabular-nums">
+                              {htmlToPlainText(g.percentageformatted || '—')}
+                            </span>
+                          </div>
+                          {g.feedback && (
+                            <RichHtml html={g.feedback} className="text-xs text-muted-foreground" />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="hidden md:block">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -1722,6 +1748,7 @@ export function KulinoView({
                         ))}
                       </TableBody>
                     </Table>
+                    </div>
                   </CardContent>
                 </Card>
               )}
@@ -1895,7 +1922,7 @@ export function KulinoView({
       ) : (
         <Tabs defaultValue="courses">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+            <TabsList className="w-full sm:w-fit">
               <TabsTrigger value="courses">Kelas Saya ({courses.length})</TabsTrigger>
               <TabsTrigger value="events">Deadline &amp; Tugas ({visibleEvents.length})</TabsTrigger>
               <TabsTrigger value="notifications">

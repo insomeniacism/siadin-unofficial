@@ -180,6 +180,55 @@ export function IpkSimulator({
     setSimRows((prev) => prev.filter((r) => !r.manual).map((r) => ({ ...r, grade: '' })))
   }
 
+  const renderSksInput = (row: SimCourseRow, widthClassName = 'mx-auto w-16') => (
+    <Input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={12}
+      value={row.sks}
+      onChange={(e) =>
+        updateRow(row.id, {
+          sks: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+        })
+      }
+      aria-label="SKS"
+      className={`h-8 text-center tabular-nums ${widthClassName}`}
+    />
+  )
+
+  const renderGradeSelect = (row: SimCourseRow, triggerClassName = 'w-36') => (
+    <Select
+      value={row.grade || 'none'}
+      onValueChange={(val) => updateRow(row.id, { grade: val === 'none' ? '' : val })}
+    >
+      <SelectTrigger size="sm" className={triggerClassName}>
+        <SelectValue placeholder="Pilih nilai" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none">-- Pilih nilai</SelectItem>
+        {GRADE_OPTIONS.map((g) => (
+          <SelectItem key={g} value={g}>
+            {g} ({GRADE_WEIGHTS[g].toFixed(1)})
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+
+  const renderDeleteButton = (id: SimCourseRow['id']) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 text-muted-foreground hover:text-destructive"
+      onClick={() => removeRow(id)}
+      aria-label="Hapus baris"
+    >
+      <Trash2 className="size-4" />
+    </Button>
+  )
+
   return (
     <Card>
       <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -261,6 +310,44 @@ export function IpkSimulator({
             </p>
           </div>
         ) : (
+          <>
+          {/* Mobile stacked cards */}
+          <div className="flex flex-col gap-3 md:hidden">
+            {simRows.map((row) => (
+              <div key={row.id} className="flex flex-col gap-2.5 rounded-lg border p-3">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    {row.manual ? (
+                      <Input
+                        value={row.name}
+                        onChange={(e) => updateRow(row.id, { name: e.target.value })}
+                        placeholder="Nama mata kuliah..."
+                        className="h-8"
+                      />
+                    ) : (
+                      <>
+                        <p className="text-sm font-medium leading-snug break-words">{row.name}</p>
+                        {row.code && <p className="text-xs text-muted-foreground">{row.code}</p>}
+                      </>
+                    )}
+                  </div>
+                  {row.manual && renderDeleteButton(row.id)}
+                </div>
+                <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-2">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-muted-foreground">SKS</span>
+                    {renderSksInput(row, 'w-full')}
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="text-[11px] text-muted-foreground">Target Nilai</span>
+                    {renderGradeSelect(row, 'w-full')}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -291,55 +378,20 @@ export function IpkSimulator({
                     )}
                   </TableCell>
                   <TableCell className="text-center">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={12}
-                      value={row.sks}
-                      onChange={(e) =>
-                        updateRow(row.id, {
-                          sks: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
-                        })
-                      }
-                      className="mx-auto h-8 w-16 text-center tabular-nums"
-                    />
+                    {renderSksInput(row)}
                   </TableCell>
                   <TableCell>
-                    <Select
-                      value={row.grade || 'none'}
-                      onValueChange={(val) => updateRow(row.id, { grade: val === 'none' ? '' : val })}
-                    >
-                      <SelectTrigger size="sm" className="w-36">
-                        <SelectValue placeholder="Pilih nilai" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">-- Pilih nilai</SelectItem>
-                        {GRADE_OPTIONS.map((g) => (
-                          <SelectItem key={g} value={g}>
-                            {g} ({GRADE_WEIGHTS[g].toFixed(1)})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {renderGradeSelect(row)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {row.manual && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-muted-foreground hover:text-destructive"
-                        onClick={() => removeRow(row.id)}
-                        aria-label="Hapus baris"
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    )}
+                    {row.manual && renderDeleteButton(row.id)}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          </div>
+          </>
         )}
       </CardContent>
     </Card>
