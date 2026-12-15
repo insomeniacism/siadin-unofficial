@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { clearApiCache, isJwtExpired, resetAuthExpiredGuard, setAuthExpiredHandler } from './api'
 import { LoginPage } from './LoginPage'
+import { registerWebMcpTools } from '@/lib/webmcp'
 
 const Dashboard = lazy(() =>
   import('./Dashboard').then((m) => ({ default: m.Dashboard }))
@@ -74,6 +75,12 @@ export default function App() {
     })
     return () => setAuthExpiredHandler(null)
   }, [token, clearSession])
+
+  // WebMCP: tool SiAdin+ tersedia untuk agen AI di browser selama sesi login aktif.
+  useEffect(() => {
+    if (!token) return
+    return registerWebMcpTools(token)
+  }, [token])
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {

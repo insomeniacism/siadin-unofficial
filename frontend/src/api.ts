@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
+export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 
 const responseCache = new Map<string, unknown>()
 const inflightRequests = new Map<string, Promise<unknown>>()

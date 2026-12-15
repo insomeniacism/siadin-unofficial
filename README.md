@@ -15,6 +15,7 @@ Klien web open source terpadu untuk **SiAdin Mahasiswa** dan **LMS Kulino** Univ
 - **Profil & Administrasi:** Biodata lengkap + edit biodata, kartu kontak **Dosen Wali** (salin email & chat WhatsApp), nomor KTM, status heregistrasi, dan kelengkapan berkas e-ticket.
 - **Kulino LMS:** Integrasi Moodle Web Service dengan sub-tab kelas (**Materi & Topik**, **Tugas**, **Forum**, **Kuis & Link**), preview/unduh file materi, submit file tugas, serta baca & balas diskusi forum langsung di aplikasi.
 - **Navigasi Cepat & Mobile Ready:** Quick Jump (`Ctrl+K` / `⌘K`), mode terang/gelap, serta bottom navigation bar di layar mobile.
+- **MCP Server untuk AI:** Endpoint [Model Context Protocol](https://modelcontextprotocol.io) di `/api/mcp` (Streamable HTTP) binary stdio `cmd/mcp`, dan **WebMCP** di dashboard, sehingga asisten AI (Kokoa, Claude, Cursor, dll.) bisa membaca jadwal, nilai, tugas Kulino, hingga mengisi presensi online.
 - **API Documentation (Scalar / OpenAPI 3.1):** Tersedia langsung di `/docs` (publik tanpa login) maupun di dalam dashboard, lengkap dengan OpenAPI JSON di `/api/openapi.json`.
 
 ---
@@ -119,6 +120,68 @@ Dokumentasi API interaktif berbasis **Scalar (OpenAPI 3.1)** tersedia pada:
 - **UI di dalam aplikasi:** `/docs` atau menu **API Docs** di sidebar
 - **Halaman standalone:** `GET /api/docs`
 - **Spesifikasi OpenAPI JSON:** `GET /api/openapi.json`
+
+---
+
+## MCP Server (untuk Asisten AI)
+
+Data SiAdin & Kulino juga tersedia sebagai **server MCP** ([mcpserver/](mcpserver/)), tanpa dependensi eksternal dan tetap stateless. Tersedia 27 tool: 22 baca (`readOnlyHint: true`) dan 5 aksi tulis.
+
+| Grup | Tool |
+| :--- | :--- |
+| SiAdin (baca) | `siadin_profil`, `siadin_ringkasan_akademik` (IPK, sisa studi, grafik), `siadin_jadwal_hari_ini`, `siadin_jadwal_ujian`, `siadin_krs`, `siadin_khs`, `siadin_transkrip`, `siadin_presensi`, `siadin_presensi_online`, `siadin_pengumuman`, `siadin_keuangan`, `siadin_materi_ajar`, `siadin_administrasi` |
+| Kulino (baca) | `kulino_kelas`, `kulino_tenggat`, `kulino_isi_kelas`, `kulino_tugas`, `kulino_status_tugas`, `kulino_nilai`, `kulino_notifikasi`, `kulino_forum`, `kulino_forum_posts` |
+| Aksi tulis | `siadin_isi_presensi_online`, `siadin_konfirmasi_rps`, `kulino_tandai_selesai`, `kulino_balas_forum`, `kulino_kirim_tugas_teks` |
+
+### Transport HTTP (`POST /api/mcp`)
+
+Endpoint Streamable HTTP stateless (respons JSON, tanpa sesi/SSE) yang ikut ter-deploy di Vercel. Kredensial dikirim lewat header di setiap request:
+
+| Header | Fungsi |
+| :--- | :--- |
+| `Authorization: Basic base64(NIM:password)` | Login SiAdin + Kulino otomatis; token di-cache di memori instance dan login ulang otomatis saat kedaluwarsa |
+| `Authorization: Bearer <token SiAdin>` | Alternatif: pakai token SiAdin langsung |
+| `X-Kulino-Token: <wstoken>` | Alternatif: pakai token Kulino langsung |
+| `X-MCP-Read-Only: true` | Sembunyikan aksi tulis untuk klien ini |
+
+Contoh konfigurasi **Kokoa** (`/etc/kokoa-altare/mcp.json`) atau klien lain yang mendukung `url` + `headers`:
+
+```json
+{
+  "servers": {
+    "siadin": {
+      "url": "https://<domain-siadin>/api/mcp",
+      "headers": { "Authorization": "Basic <base64 NIM:password>" },
+      "timeoutMs": 60000
+    }
+  }
+}
+```
+
+Buat nilai Basic dengan `printf '%s' 'NIM:password' | base64`. Claude Code: `claude mcp add --transport http siadin https://<domain-siadin>/api/mcp --header "Authorization: Basic <base64>"`.
+
+### WebMCP (agen AI di browser)
+
+Saat pengguna login di dashboard, [frontend/src/lib/webmcp.ts](frontend/src/lib/webmcp.ts) mendaftarkan ke-27 tool yang sama ke [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api) (`document.modelContext.registerTool`). Agen AI di browser (mis. Gemini in Chrome) bisa langsung memakainya **dengan sesi login yang sudah ada**, tanpa NIM/password tambahan. Daftar tool diambil dari `/api/mcp` sehingga selalu sama dengan server MCP. Aksi tulis ditandai `consequentialHint` (agen wajib meminta konfirmasi) dan semua tool ditandai `untrustedContentHint`. Semua tool dicabut otomatis saat logout. Di browser tanpa dukungan WebMCP, fitur ini tidak melakukan apa pun.
+
+### Dokumentasi untuk AI
+
+- [`/llms.txt`](frontend/public/llms.txt): ringkasan proyek, cara koneksi MCP/WebMCP, dan daftar tool beserta argumennya, dalam format yang mudah dibaca LLM.
+- `/api/openapi.json` & `/api/docs`: endpoint `/api/mcp` terdokumentasi di grup **MCP (AI)** lengkap dengan contoh request.
+
+### Transport stdio (`cmd/mcp`)
+
+Untuk klien lokal (Claude Desktop/Code, Cursor, dll.). Kredensial dibaca dari env `SIADIN_USERNAME` + `SIADIN_PASSWORD` (atau `SIADIN_TOKEN` / `KULINO_TOKEN`):
+
+```bash
+go build -o siadin-mcp ./cmd/mcp
+SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> ./siadin-mcp            # semua tool
+SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> ./siadin-mcp -read-only  # tanpa aksi tulis
+```
+
+Env `SIADIN_MCP_READONLY=true` memaksa mode read-only, baik di stdio maupun di deployment HTTP.
+
+> **Keamanan:** Kredensial hanya diteruskan ke server resmi kampus dan tidak disimpan. Aksi tulis bertindak nyata atas nama mahasiswa; gunakan klien yang meminta persetujuan untuk tool non-read-only (Kokoa melakukannya lewat approval gate) atau aktifkan mode read-only.
 
 ---
 

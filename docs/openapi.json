@@ -20,6 +20,7 @@
     { "name": "Keuangan", "description": "Tagihan reguler, non-reguler, dan metode pembayaran" },
     { "name": "Dokumen & PDF", "description": "Unduhan dokumen PDF resmi (KRS, KHS, Transkrip, Surat, Dinus Inside)" },
     { "name": "Kulino LMS", "description": "Integrasi Moodle Web Service untuk kelas, tugas, materi, dan forum" },
+    { "name": "MCP (AI)", "description": "Server Model Context Protocol agar asisten AI (Kokoa, Claude, Cursor, agen browser WebMCP) bisa membaca dan memakai data SiAdin & Kulino" },
     { "name": "Meta", "description": "Informasi layanan dan spesifikasi OpenAPI" }
   ],
   "components": {
@@ -30,6 +31,11 @@
         "bearerFormat": "JWT",
         "description": "Access token dari POST /api/login (data.access_token)"
       },
+      "McpBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Khusus /api/mcp: NIM sebagai username dan password SiAdin. Server login ke SiAdin & Kulino sendiri (alur yang sama dengan /api/login) dan menyimpan token di memori sementara."
+      },
       "KulinoToken": {
         "type": "apiKey",
         "in": "header",
@@ -38,6 +44,16 @@
       }
     },
     "schemas": {
+      "JsonRpcRequest": {
+        "type": "object",
+        "required": ["jsonrpc", "method"],
+        "properties": {
+          "jsonrpc": { "type": "string", "const": "2.0" },
+          "id": { "type": ["integer", "string"], "description": "Tanpa id = notifikasi" },
+          "method": { "type": "string", "examples": ["initialize", "tools/list", "tools/call", "ping"] },
+          "params": { "type": "object" }
+        }
+      },
       "ErrorResponse": {
         "type": "object",
         "properties": {
@@ -111,6 +127,139 @@
           "200": {
             "description": "Halaman HTML dokumentasi API",
             "content": { "text/html": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/api/mcp": {
+      "post": {
+        "tags": [
+          "MCP (AI)"
+        ],
+        "summary": "Server MCP (Streamable HTTP, stateless)",
+        "description": "Endpoint [Model Context Protocol](https://modelcontextprotocol.io) untuk asisten AI. Body berisi satu pesan atau batch JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`, `ping`) dan dibalas langsung sebagai JSON; notifikasi dibalas `202`. Tidak ada sesi maupun stream SSE (GET/DELETE dibalas `405`).\n\n**Autentikasi** (pilih salah satu):\n- `Authorization: Basic base64(NIM:password)`: login otomatis, cocok untuk bot/server seperti Kokoa.\n- `Authorization: Bearer <token SiAdin>` + `X-Kulino-Token`: pakai sesi yang sudah ada (dipakai WebMCP di dashboard).\n\nHeader `X-MCP-Read-Only: true` menyembunyikan 5 tool aksi tulis. Tanpa kredensial, `initialize` dan `tools/list` tetap bisa dipanggil; `tools/call` mengembalikan `isError: true`.\n\n**27 tool**:\n- SiAdin (baca): `siadin_profil`, `siadin_ringkasan_akademik`, `siadin_jadwal_hari_ini`, `siadin_jadwal_ujian`, `siadin_krs`, `siadin_khs`, `siadin_transkrip`, `siadin_presensi`, `siadin_presensi_online`, `siadin_pengumuman`, `siadin_keuangan`, `siadin_materi_ajar`, `siadin_administrasi`\n- Kulino (baca): `kulino_kelas`, `kulino_tenggat`, `kulino_isi_kelas`, `kulino_tugas`, `kulino_status_tugas`, `kulino_nilai`, `kulino_notifikasi`, `kulino_forum`, `kulino_forum_posts`\n- Aksi tulis: `siadin_isi_presensi_online`, `siadin_konfirmasi_rps`, `kulino_tandai_selesai`, `kulino_balas_forum`, `kulino_kirim_tugas_teks`\n\nVersi stdio untuk klien lokal: `SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> go run ./cmd/mcp`.",
+        "security": [
+          {
+            "McpBasic": []
+          },
+          {
+            "SiadinBearer": [],
+            "KulinoToken": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "X-MCP-Read-Only",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "true = sembunyikan tool yang mengubah data"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/JsonRpcRequest"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/JsonRpcRequest"
+                    }
+                  }
+                ]
+              },
+              "examples": {
+                "initialize": {
+                  "summary": "Handshake",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                      "protocolVersion": "2025-06-18",
+                      "capabilities": {},
+                      "clientInfo": {
+                        "name": "contoh",
+                        "version": "1.0.0"
+                      }
+                    }
+                  }
+                },
+                "tools_list": {
+                  "summary": "Daftar tool",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/list"
+                  }
+                },
+                "tools_call": {
+                  "summary": "Panggil tool",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "siadin_jadwal_hari_ini",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "tools_call_args": {
+                  "summary": "Panggil tool dengan argumen",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "kulino_tugas",
+                      "arguments": {
+                        "courseid": 1234
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Respons JSON-RPC (objek atau array untuk batch). Hasil tool ada di result.content[0].text sebagai JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "jsonrpc": "2.0",
+                  "id": 3,
+                  "result": {
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "{\"status\":true,\"data\":[]}"
+                      }
+                    ],
+                    "isError": false
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notifikasi diterima (tanpa body)"
+          },
+          "405": {
+            "description": "Hanya POST yang didukung"
           }
         }
       }

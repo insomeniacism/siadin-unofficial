@@ -13,8 +13,11 @@ import (
 
 	"siadin-api/docs"
 	"siadin-api/kulino"
+	"siadin-api/mcpserver"
 	"siadin-api/siadin"
 )
+
+var mcpHandler = mcpserver.NewHTTPHandler()
 
 func Handler(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api")
@@ -27,6 +30,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleOpenAPISpec(w, r)
 	case "/docs":
 		handleScalarDocs(w, r)
+	case "/mcp":
+		mcpHandler.ServeHTTP(w, r)
 	case "/login":
 		handleLogin(w, r)
 	case "/profile":
@@ -665,6 +670,7 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 		"endpoints": []string{
 			"GET  /api/docs",
 			"GET  /api/openapi.json",
+			"POST /api/mcp  (Model Context Protocol untuk AI)",
 			"POST /api/login",
 			"GET  /api/profile",
 			"GET  /api/mini-profile",
