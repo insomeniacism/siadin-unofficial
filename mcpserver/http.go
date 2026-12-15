@@ -17,12 +17,16 @@ import (
 //	Authorization: Basic base64(NIM:password)   -> login SiAdin & Kulino otomatis (token di-cache)
 //	Authorization: Bearer <token SiAdin>         -> pakai token SiAdin langsung
 //	X-Kulino-Token: <wstoken Kulino>             -> pakai token Kulino langsung
+//	Authorization: Bearer smcp_at_...            -> access token OAuth 2.1 (lihat oauth.go)
 //	X-MCP-Read-Only: true                        -> sembunyikan tool yang mengubah data
 //
+// Bila MCP_OAUTH_SECRET diset, request tanpa kredensial dibalas 401 + WWW-Authenticate
+// sehingga klien MCP membuka layar login di browser.
 // Env SIADIN_MCP_READONLY=true memaksa mode read-only untuk semua klien.
 type HTTPHandler struct {
 	rw, ro      *Server
 	forceReadOn bool
+	oauth       *OAuth
 }
 
 func NewHTTPHandler() *HTTPHandler {
@@ -30,7 +34,17 @@ func NewHTTPHandler() *HTTPHandler {
 		rw:          New(Options{}),
 		ro:          New(Options{ReadOnly: true}),
 		forceReadOn: envBool("SIADIN_MCP_READONLY"),
+		oauth:       NewOAuthFromEnv(),
 	}
+}
+
+// ServeOAuth melayani endpoint /.well-known/* dan /api/oauth/*.
+func (h *HTTPHandler) ServeOAuth(w http.ResponseWriter, r *http.Request) {
+	if h.oauth == nil {
+		OAuthNotConfigured(w, r)
+		return
+	}
+	h.oauth.ServeHTTP(w, r)
 }
 
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -48,12 +62,27 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	readOnly := h.forceReadOn || headerBool(r, "X-MCP-Read-Only")
+	creds := credentialsFromRequest(r)
+	if oc, write, isOAuth, err := h.oauth.CredentialsFromAccessToken(creds.SiadinToken); isOAuth {
+		if err != nil {
+			h.oauth.Challenge401(w, r, "invalid_token", err.Error())
+			return
+		}
+		creds = oc
+		readOnly = readOnly || !write
+	}
+	if creds.empty() && h.oauth != nil {
+		h.oauth.Challenge401(w, r, "", "login dengan akun SiAdin")
+		return
+	}
+
 	srv := h.rw
-	if h.forceReadOn || headerBool(r, "X-MCP-Read-Only") {
+	if readOnly {
 		srv = h.ro
 	}
 
-	resp := srv.HandleMessage(r.Context(), body, credentialsFromRequest(r))
+	resp := srv.HandleMessage(r.Context(), body, creds)
 	if resp == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return

@@ -20,6 +20,11 @@ import (
 var mcpHandler = mcpserver.NewHTTPHandler()
 
 func Handler(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/.well-known/") || strings.HasPrefix(r.URL.Path, "/api/oauth/") {
+		mcpHandler.ServeOAuth(w, r)
+		return
+	}
+
 	path := strings.TrimPrefix(r.URL.Path, "/api")
 	path = strings.TrimSuffix(path, "/")
 

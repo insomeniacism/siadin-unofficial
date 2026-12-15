@@ -6,7 +6,7 @@ Asisten AI bisa memakai data mahasiswa (jadwal, IPK, KRS/KHS, transkrip, presens
 
 ## Untuk agen AI
 
-- [Server MCP](/api/mcp): `POST /api/mcp`, MCP Streamable HTTP stateless (JSON-RPC 2.0, respons JSON, tanpa sesi/SSE). Autentikasi `Authorization: Basic base64(NIM:password)` (server login ke SiAdin & Kulino sendiri), atau `Authorization: Bearer <token SiAdin>` + `X-Kulino-Token: <wstoken>`. Header `X-MCP-Read-Only: true` menyembunyikan aksi tulis.
+- [Server MCP](/api/mcp): `POST /api/mcp`, MCP Streamable HTTP stateless (JSON-RPC 2.0, respons JSON, tanpa sesi/SSE). Autentikasi `Authorization: Basic base64(NIM:password)` (server login ke SiAdin & Kulino sendiri), atau `Authorization: Bearer <token SiAdin>` + `X-Kulino-Token: <wstoken>`. Header `X-MCP-Read-Only: true` menyembunyikan aksi tulis. Mendukung OAuth 2.1 (discovery di `/.well-known/oauth-protected-resource`, Dynamic Client Registration, PKCE S256): klien MCP yang mendukung OAuth cukup diberi URL dan akan membuka layar login di browser.
 - WebMCP: saat pengguna login di dashboard, 27 tool yang sama didaftarkan ke `document.modelContext` dan memakai sesi browser. Aksi tulis ditandai `consequentialHint` sehingga agen wajib meminta konfirmasi.
 - Stdio (klien lokal): `SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> go run ./cmd/mcp` (flag `-read-only` opsional).
 

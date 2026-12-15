@@ -13,6 +13,10 @@
       "destination": "/api/index.go"
     },
     {
+      "source": "/.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(.*)",
+      "destination": "/api/index.go"
+    },
+    {
       "source": "/((?!api/|\\.well-known/).*)",
       "destination": "/index.html"
     }
