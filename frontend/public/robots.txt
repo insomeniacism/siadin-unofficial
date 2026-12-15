@@ -1,0 +1,10 @@
+# SiAdin+ (Unofficial)
+# Panduan untuk agen AI / LLM: /llms.txt
+# Server MCP: POST /api/mcp (lihat /llms.txt)
+
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Allow: /api/docs
+Allow: /api/openapi.json
+Disallow: /api/
