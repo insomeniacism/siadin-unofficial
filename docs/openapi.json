@@ -3,7 +3,7 @@
   "info": {
     "title": "SiAdin+ Unofficial API",
     "version": "1.0.0",
-    "description": "API proxy dan gateway terpadu untuk SiAdin Mahasiswa (api.dinus.ac.id) dan LMS Kulino (kulino.dinus.ac.id). Kredensial pengguna diteruskan langsung ke server resmi UDINUS dan tidak disimpan di server ini."
+    "description": "API proxy dan gateway terpadu untuk SiAdin Mahasiswa (api.dinus.ac.id) dan LMS Kulino (kulino.dinus.ac.id). Kredensial pengguna diteruskan langsung ke server resmi UDINUS dan tidak disimpan di server ini.\n\n**Untuk agen AI:** panduan ringkas di [/llms.txt](/llms.txt); server MCP di `POST /api/mcp` (lihat grup **MCP (AI)**)."
   },
   "servers": [
     {

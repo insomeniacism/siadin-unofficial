@@ -7,10 +7,14 @@
     <title>SiAdin+ (Unofficial) | SiAdin &amp; LMS Kulino</title>
     <meta
       name="description"
-      content="Portal akademik mahasiswa UDINUS &amp; ruang belajar Kulino LMS terpadu dengan antarmuka cepat dan modern."
+      content="Portal akademik mahasiswa UDINUS &amp; ruang belajar Kulino LMS terpadu dengan antarmuka cepat dan modern. Agen AI: lihat /llms.txt, server MCP di /api/mcp."
     />
     <meta name="theme-color" content="#1b3a7a" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Penemuan oleh agen AI -->
+    <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
+    <link rel="service-desc" type="application/json" href="/api/openapi.json" />
+    <link rel="service-doc" type="text/html" href="/api/docs" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -28,7 +32,20 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Konten statis untuk agen AI & pembaca tanpa JavaScript; diganti React saat aplikasi dimuat. -->
+      <main class="sr-only">
+        <h1>SiAdin+ (Unofficial)</h1>
+        <p>Klien web open source untuk SiAdin Mahasiswa dan LMS Kulino Universitas Dian Nuswantoro (UDINUS): jadwal, KRS, KHS, transkrip, presensi online, pengumuman, tagihan, serta kelas, tugas, nilai, dan forum Kulino. Tidak berafiliasi resmi dengan UDINUS.</p>
+        <h2>Untuk agen AI</h2>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a>: panduan lengkap untuk AI, termasuk daftar 27 tool MCP beserta argumennya.</li>
+          <li>Server MCP: <code>POST /api/mcp</code> (Streamable HTTP, JSON-RPC 2.0). Autentikasi <code>Authorization: Basic base64(NIM:password)</code>, atau <code>Bearer &lt;token SiAdin&gt;</code> + <code>X-Kulino-Token</code>.</li>
+          <li>WebMCP: setelah pengguna login, tool yang sama terdaftar di <code>document.modelContext</code> memakai sesi browser.</li>
+          <li><a href="/api/openapi.json">Spesifikasi OpenAPI 3.1</a> dan <a href="/api/docs">referensi API interaktif</a>.</li>
+        </ul>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
