@@ -148,3 +148,16 @@ func isKulinoTokenError(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "invalid token") || strings.Contains(msg, "invalidtoken") || strings.Contains(msg, "token not found")
 }
+
+// primeSiadinToken mengisi cache dengan token hasil login (mis. dari halaman OAuth)
+// agar tool call pertama tidak perlu login ulang.
+func primeSiadinToken(creds Credentials, token string) {
+	if token == "" || !creds.hasPassword() {
+		return
+	}
+	s := newSession(creds)
+	t := s.cached()
+	tokenCacheMu.Lock()
+	t.siadin, t.siadinExp = token, time.Now().Add(siadinTokenTTL)
+	tokenCacheMu.Unlock()
+}

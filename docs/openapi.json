@@ -31,6 +31,18 @@
         "bearerFormat": "JWT",
         "description": "Access token dari POST /api/login (data.access_token)"
       },
+      "McpOAuth": {
+        "type": "oauth2",
+        "description": "Khusus /api/mcp (aktif bila MCP_OAUTH_SECRET diset). Discovery: /.well-known/oauth-protected-resource dan /.well-known/oauth-authorization-server. Dynamic Client Registration di /api/oauth/register; PKCE S256 wajib.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/api/oauth/authorize",
+            "tokenUrl": "/api/oauth/token",
+            "refreshUrl": "/api/oauth/token",
+            "scopes": { "read": "Membaca data SiAdin & Kulino", "write": "Aksi tulis: presensi, konfirmasi RPS, kirim tugas teks, balas forum, tandai selesai" }
+          }
+        }
+      },
       "McpBasic": {
         "type": "http",
         "scheme": "basic",
@@ -137,8 +149,11 @@
           "MCP (AI)"
         ],
         "summary": "Server MCP (Streamable HTTP, stateless)",
-        "description": "Endpoint [Model Context Protocol](https://modelcontextprotocol.io) untuk asisten AI. Body berisi satu pesan atau batch JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`, `ping`) dan dibalas langsung sebagai JSON; notifikasi dibalas `202`. Tidak ada sesi maupun stream SSE (GET/DELETE dibalas `405`).\n\n**Autentikasi** (pilih salah satu):\n- `Authorization: Basic base64(NIM:password)`: login otomatis, cocok untuk bot/server seperti Kokoa.\n- `Authorization: Bearer <token SiAdin>` + `X-Kulino-Token`: pakai sesi yang sudah ada (dipakai WebMCP di dashboard).\n\nHeader `X-MCP-Read-Only: true` menyembunyikan 5 tool aksi tulis. Tanpa kredensial, `initialize` dan `tools/list` tetap bisa dipanggil; `tools/call` mengembalikan `isError: true`.\n\n**27 tool**:\n- SiAdin (baca): `siadin_profil`, `siadin_ringkasan_akademik`, `siadin_jadwal_hari_ini`, `siadin_jadwal_ujian`, `siadin_krs`, `siadin_khs`, `siadin_transkrip`, `siadin_presensi`, `siadin_presensi_online`, `siadin_pengumuman`, `siadin_keuangan`, `siadin_materi_ajar`, `siadin_administrasi`\n- Kulino (baca): `kulino_kelas`, `kulino_tenggat`, `kulino_isi_kelas`, `kulino_tugas`, `kulino_status_tugas`, `kulino_nilai`, `kulino_notifikasi`, `kulino_forum`, `kulino_forum_posts`\n- Aksi tulis: `siadin_isi_presensi_online`, `siadin_konfirmasi_rps`, `kulino_tandai_selesai`, `kulino_balas_forum`, `kulino_kirim_tugas_teks`\n\nVersi stdio untuk klien lokal: `SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> go run ./cmd/mcp`.",
+        "description": "Endpoint [Model Context Protocol](https://modelcontextprotocol.io) untuk asisten AI. Body berisi satu pesan atau batch JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`, `ping`) dan dibalas langsung sebagai JSON; notifikasi dibalas `202`. Tidak ada sesi maupun stream SSE (GET/DELETE dibalas `405`).\n\n**Autentikasi** (pilih salah satu):\n- **OAuth 2.1** (bila `MCP_OAUTH_SECRET` diset): request tanpa kredensial dibalas `401` + `WWW-Authenticate: Bearer resource_metadata=...`; klien MCP lalu membuka halaman login di browser.\n- `Authorization: Basic base64(NIM:password)`: login otomatis, cocok untuk bot/server seperti Kokoa.\n- `Authorization: Bearer <token SiAdin>` + `X-Kulino-Token`: pakai sesi yang sudah ada (dipakai WebMCP di dashboard).\n\nHeader `X-MCP-Read-Only: true` menyembunyikan 5 tool aksi tulis. Tanpa kredensial, `initialize` dan `tools/list` tetap bisa dipanggil; `tools/call` mengembalikan `isError: true`.\n\n**27 tool**:\n- SiAdin (baca): `siadin_profil`, `siadin_ringkasan_akademik`, `siadin_jadwal_hari_ini`, `siadin_jadwal_ujian`, `siadin_krs`, `siadin_khs`, `siadin_transkrip`, `siadin_presensi`, `siadin_presensi_online`, `siadin_pengumuman`, `siadin_keuangan`, `siadin_materi_ajar`, `siadin_administrasi`\n- Kulino (baca): `kulino_kelas`, `kulino_tenggat`, `kulino_isi_kelas`, `kulino_tugas`, `kulino_status_tugas`, `kulino_nilai`, `kulino_notifikasi`, `kulino_forum`, `kulino_forum_posts`\n- Aksi tulis: `siadin_isi_presensi_online`, `siadin_konfirmasi_rps`, `kulino_tandai_selesai`, `kulino_balas_forum`, `kulino_kirim_tugas_teks`\n\nVersi stdio untuk klien lokal: `SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> go run ./cmd/mcp`.",
         "security": [
+          {
+            "McpOAuth": ["read"]
+          },
           {
             "McpBasic": []
           },

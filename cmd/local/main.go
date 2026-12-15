@@ -17,6 +17,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", handler.Handler)
 	mux.HandleFunc("/api/", handler.Handler)
+	mux.HandleFunc("/.well-known/", handler.Handler)
 
 	log.Printf("listening on :%s", port)
 	log.Fatal(http.ListenAndServe(":"+port, mux))

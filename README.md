@@ -144,6 +144,20 @@ Endpoint Streamable HTTP stateless (respons JSON, tanpa sesi/SSE) yang ikut ter-
 | `X-Kulino-Token: <wstoken>` | Alternatif: pakai token Kulino langsung |
 | `X-MCP-Read-Only: true` | Sembunyikan aksi tulis untuk klien ini |
 
+#### Login OAuth 2.1 (layar login di browser)
+
+Bila environment variable `MCP_OAUTH_SECRET` diset (string acak panjang, mis. hasil `openssl rand -base64 32`), `/api/mcp` menjadi server MCP ber-OAuth sesuai spesifikasi otorisasi MCP. Klien seperti Claude Code, claude.ai, Cursor, atau Kokoa cukup diberi URL `https://<domain-siadin>/api/mcp`. Saat pertama terhubung, klien menerima `401` lalu membuka halaman login SiAdin+ di browser (NIM, password, dan pilihan **izinkan aksi tulis**).
+
+| Endpoint | Fungsi |
+| :--- | :--- |
+| `GET /.well-known/oauth-protected-resource` | Protected Resource Metadata (RFC 9728) |
+| `GET /.well-known/oauth-authorization-server` | Authorization Server Metadata (RFC 8414) |
+| `POST /api/oauth/register` | Dynamic Client Registration (RFC 7591), klien publik |
+| `GET/POST /api/oauth/authorize` | Halaman login & persetujuan (PKCE S256 wajib) |
+| `POST /api/oauth/token` | `authorization_code` & `refresh_token` |
+
+Server tetap stateless: client_id, code, access token (1 jam), dan refresh token (30 hari) dienkripsi AES-256-GCM dengan kunci turunan `MCP_OAUTH_SECRET` dan berisi NIM+password terenkripsi agar server bisa login ulang. Mengganti `MCP_OAUTH_SECRET` mencabut semua token. Karena tanpa database, authorization code tidak dapat dibatasi sekali pakai (dimitigasi PKCE dan masa berlaku 5 menit). Tanpa `MCP_OAUTH_SECRET`, OAuth nonaktif dan header Basic/Bearer di bawah tetap berlaku (keduanya tetap berlaku juga saat OAuth aktif).
+
 Contoh konfigurasi **Kokoa** (`/etc/kokoa-altare/mcp.json`) atau klien lain yang mendukung `url` + `headers`:
 
 ```json
