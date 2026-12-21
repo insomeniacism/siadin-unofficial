@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"strings"
@@ -48,6 +49,63 @@ func (a args) bool(key string, def bool) bool {
 		}
 	}
 	return def
+}
+
+// nonNegativeInt membaca argumen bilangan bulat >= 0, dengan nilai default
+// bila argumen tidak diberikan.
+func (a args) nonNegativeInt(key string, def int) (int, error) {
+	v, ok := a[key]
+	if !ok || v == nil {
+		return def, nil
+	}
+	switch n := v.(type) {
+	case float64:
+		if n >= 0 && n == float64(int(n)) {
+			return int(n), nil
+		}
+	case string:
+		if parsed, err := strconv.Atoi(strings.TrimSpace(n)); err == nil && parsed >= 0 {
+			return parsed, nil
+		}
+	}
+	return 0, fmt.Errorf("argumen %q wajib berupa bilangan bulat >= 0", key)
+}
+
+// maxFileChunk membatasi byte mentah per potongan kulino_unduh_file. Hasil
+// base64-nya (~80.000 karakter) tetap di bawah batas respons server MCP.
+const maxFileChunk = 60_000
+
+// maxFileSize membatasi ukuran file yang boleh diunduh lewat MCP, karena
+// DownloadFile membaca seluruh file ke memori.
+const maxFileSize = 20 << 20 // 20 MiB
+
+// fileChunk memotong data file menjadi satu potongan base64 beserta metadata
+// untuk melanjutkan ke potongan berikutnya (next_offset null bila selesai).
+func fileChunk(data []byte, filename, contentType string, offset, length int) (map[string]interface{}, error) {
+	if len(data) > maxFileSize {
+		return nil, fmt.Errorf("file %q berukuran %d byte, melebihi batas unduh MCP %d byte", filename, len(data), maxFileSize)
+	}
+	if offset > len(data) {
+		return nil, fmt.Errorf("offset %d melebihi ukuran file %d byte", offset, len(data))
+	}
+	end := offset + length
+	if end > len(data) {
+		end = len(data)
+	}
+	var nextOffset interface{}
+	if end < len(data) {
+		nextOffset = end
+	}
+	return map[string]interface{}{
+		"filename":     filename,
+		"content_type": contentType,
+		"total_size":   len(data),
+		"offset":       offset,
+		"length":       end - offset,
+		"next_offset":  nextOffset,
+		"encoding":     "base64",
+		"data":         base64.StdEncoding.EncodeToString(data[offset:end]),
+	}, nil
 }
 
 func (a args) required(key string) (string, error) {
@@ -527,6 +585,43 @@ func allTools() []tool {
 				}
 				return map[string]string{"discussionid": strconv.Itoa(id)}, nil
 			}),
+		},
+
+		{
+			Name: "kulino_unduh_file", Title: "Unduh file Kulino", ReadOnly: true, Service: "kulino",
+			Description: "Mengunduh isi file materi/lampiran Kulino (mis. PDF/PPT/gambar) dari field fileurl di kulino_isi_kelas, memakai sesi Kulino yang terhubung. Isi file dikembalikan ter-encode base64 per potongan (chunk) maksimal 60000 byte mentah agar respons tidak terpotong: mulai offset=0, lalu ulangi dengan offset=next_offset sampai next_offset null, gabungkan potongan-potongan datanya, lalu decode base64-nya. filename, content_type, dan total_size disertakan di setiap potongan.",
+			Properties: map[string]interface{}{
+				"url":    strProp("URL file Kulino (field fileurl dari kulino_isi_kelas)."),
+				"offset": intProp("Posisi byte awal potongan (default 0)."),
+				"length": intProp("Jumlah byte mentah per potongan, 1-60000 (default 60000)."),
+			},
+			Required: []string{"url"},
+			run: func(ctx context.Context, s *session, a args) (interface{}, error) {
+				rawURL, err := a.required("url")
+				if err != nil {
+					return nil, err
+				}
+				offset, err := a.nonNegativeInt("offset", 0)
+				if err != nil {
+					return nil, err
+				}
+				length, err := a.nonNegativeInt("length", maxFileChunk)
+				if err != nil {
+					return nil, err
+				}
+				if length < 1 || length > maxFileChunk {
+					return nil, fmt.Errorf("argumen \"length\" harus antara 1 dan %d", maxFileChunk)
+				}
+				c, err := s.kulinoClient(ctx)
+				if err != nil {
+					return nil, err
+				}
+				data, contentType, filename, err := c.DownloadFile(ctx, rawURL)
+				if err != nil {
+					return nil, err
+				}
+				return fileChunk(data, filename, contentType, offset, length)
+			},
 		},
 
 		// ===== Kulino: tulis =====
