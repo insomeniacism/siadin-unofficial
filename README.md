@@ -125,12 +125,12 @@ Dokumentasi API interaktif berbasis **Scalar (OpenAPI 3.1)** tersedia pada:
 
 ## MCP Server (untuk Asisten AI)
 
-Data SiAdin & Kulino juga tersedia sebagai **server MCP** ([mcpserver/](mcpserver/)), tanpa dependensi eksternal dan tetap stateless. Tersedia 27 tool: 22 baca (`readOnlyHint: true`) dan 5 aksi tulis.
+Data SiAdin & Kulino juga tersedia sebagai **server MCP** ([mcpserver/](mcpserver/)), tanpa dependensi eksternal dan tetap stateless. Tersedia 28 tool: 23 baca (`readOnlyHint: true`) dan 5 aksi tulis.
 
 | Grup | Tool |
 | :--- | :--- |
 | SiAdin (baca) | `siadin_profil`, `siadin_ringkasan_akademik` (IPK, sisa studi, grafik), `siadin_jadwal_hari_ini`, `siadin_jadwal_ujian`, `siadin_krs`, `siadin_khs`, `siadin_transkrip`, `siadin_presensi`, `siadin_presensi_online`, `siadin_pengumuman`, `siadin_keuangan`, `siadin_materi_ajar`, `siadin_administrasi` |
-| Kulino (baca) | `kulino_kelas`, `kulino_tenggat`, `kulino_isi_kelas`, `kulino_tugas`, `kulino_status_tugas`, `kulino_nilai`, `kulino_notifikasi`, `kulino_forum`, `kulino_forum_posts` |
+| Kulino (baca) | `kulino_kelas`, `kulino_tenggat`, `kulino_isi_kelas`, `kulino_tugas`, `kulino_status_tugas`, `kulino_nilai`, `kulino_notifikasi`, `kulino_forum`, `kulino_forum_posts`, `kulino_unduh_file` |
 | Aksi tulis | `siadin_isi_presensi_online`, `siadin_konfirmasi_rps`, `kulino_tandai_selesai`, `kulino_balas_forum`, `kulino_kirim_tugas_teks` |
 
 ### Transport HTTP (`POST /api/mcp`)
@@ -176,7 +176,7 @@ Buat nilai Basic dengan `printf '%s' 'NIM:password' | base64`. Claude Code: `cla
 
 ### WebMCP (agen AI di browser)
 
-Saat pengguna login di dashboard, [frontend/src/lib/webmcp.ts](frontend/src/lib/webmcp.ts) mendaftarkan ke-27 tool yang sama ke [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api) (`document.modelContext.registerTool`). Agen AI di browser (mis. Gemini in Chrome) bisa langsung memakainya **dengan sesi login yang sudah ada**, tanpa NIM/password tambahan. Daftar tool diambil dari `/api/mcp` sehingga selalu sama dengan server MCP. Aksi tulis ditandai `consequentialHint` (agen wajib meminta konfirmasi) dan semua tool ditandai `untrustedContentHint`. Semua tool dicabut otomatis saat logout. Di browser tanpa dukungan WebMCP, fitur ini tidak melakukan apa pun.
+Saat pengguna login di dashboard, [frontend/src/lib/webmcp.ts](frontend/src/lib/webmcp.ts) mendaftarkan ke-28 tool yang sama ke [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api) (`document.modelContext.registerTool`). Agen AI di browser (mis. Gemini in Chrome) bisa langsung memakainya **dengan sesi login yang sudah ada**, tanpa NIM/password tambahan. Daftar tool diambil dari `/api/mcp` sehingga selalu sama dengan server MCP. Aksi tulis ditandai `consequentialHint` (agen wajib meminta konfirmasi) dan semua tool ditandai `untrustedContentHint`. Semua tool dicabut otomatis saat logout. Di browser tanpa dukungan WebMCP, fitur ini tidak melakukan apa pun.
 
 ### Dokumentasi untuk AI
 

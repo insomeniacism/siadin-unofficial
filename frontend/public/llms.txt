@@ -7,7 +7,7 @@ Asisten AI bisa memakai data mahasiswa (jadwal, IPK, KRS/KHS, transkrip, presens
 ## Untuk agen AI
 
 - [Server MCP](/api/mcp): `POST /api/mcp`, MCP Streamable HTTP stateless (JSON-RPC 2.0, respons JSON, tanpa sesi/SSE). Autentikasi `Authorization: Basic base64(NIM:password)` (server login ke SiAdin & Kulino sendiri), atau `Authorization: Bearer <token SiAdin>` + `X-Kulino-Token: <wstoken>`. Header `X-MCP-Read-Only: true` menyembunyikan aksi tulis. Mendukung OAuth 2.1 (discovery di `/.well-known/oauth-protected-resource`, Dynamic Client Registration, PKCE S256): klien MCP yang mendukung OAuth cukup diberi URL dan akan membuka layar login di browser.
-- WebMCP: saat pengguna login di dashboard, 27 tool yang sama didaftarkan ke `document.modelContext` dan memakai sesi browser. Aksi tulis ditandai `consequentialHint` sehingga agen wajib meminta konfirmasi.
+- WebMCP: saat pengguna login di dashboard, 28 tool yang sama didaftarkan ke `document.modelContext` dan memakai sesi browser. Aksi tulis ditandai `consequentialHint` sehingga agen wajib meminta konfirmasi.
 - Stdio (klien lokal): `SIADIN_USERNAME=<NIM> SIADIN_PASSWORD=<password> go run ./cmd/mcp` (flag `-read-only` opsional).
 
 ### Tool MCP
@@ -37,6 +37,7 @@ Kulino (baca), mulai dari `kulino_kelas` untuk mendapatkan courseid:
 - `kulino_notifikasi`
 - `kulino_forum` {forumid}: diskusi di forum (forumid = instance modul forum)
 - `kulino_forum_posts` {discussionid}
+- `kulino_unduh_file` {url, offset?, length?}: isi file materi/lampiran Kulino (dari fileurl di kulino_isi_kelas) sebagai base64 per potongan maks 60000 byte; ulangi dengan offset=next_offset sampai next_offset null, gabungkan, lalu decode
 
 Aksi tulis (bertindak nyata atas nama mahasiswa, minta konfirmasi pengguna):
 - `siadin_isi_presensi_online` {id_master, kdds, jenis?, comment?}

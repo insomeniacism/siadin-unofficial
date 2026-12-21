@@ -157,11 +157,11 @@ func TestOAuthFullFlow(t *testing.T) {
 		t.Fatalf("tokens: %v", tokens)
 	}
 
-	// 9. Pakai access token: read-only -> 22 tool.
+	// 9. Pakai access token: read-only -> 23 tool.
 	list := decode(t, postJSON(t, srv.URL+"/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, map[string]string{"Authorization": "Bearer " + access}))
 	tools := list["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 22 {
-		t.Fatalf("expected 22 read-only tools, got %d", len(tools))
+	if len(tools) != 23 {
+		t.Fatalf("expected 23 read-only tools, got %d", len(tools))
 	}
 
 	// 10. Refresh token.
@@ -208,8 +208,8 @@ func TestOAuthWriteScope(t *testing.T) {
 		t.Fatalf("scope: %v", tokens["scope"])
 	}
 	list := decode(t, postJSON(t, srv.URL+"/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, map[string]string{"Authorization": "Bearer " + tokens["access_token"].(string)}))
-	if n := len(list["result"].(map[string]any)["tools"].([]any)); n != 27 {
-		t.Fatalf("expected 27 tools, got %d", n)
+	if n := len(list["result"].(map[string]any)["tools"].([]any)); n != 28 {
+		t.Fatalf("expected 28 tools, got %d", n)
 	}
 }
 
