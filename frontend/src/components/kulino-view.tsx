@@ -27,6 +27,7 @@ import {
   MessageSquare,
   Plus,
   Search,
+  Share2,
   Sparkles,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -49,6 +50,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   KulinoAssignPanel,
   type KulinoAssignStatus,
@@ -83,6 +92,13 @@ import {
   type KulinoModule,
   type KulinoSection,
 } from '@/lib/kulino-utils'
+import {
+  buildKulinoOriginalUrl,
+  buildSiadinShareUrl,
+  parseKulinoShareParams,
+  syncKulinoShareUrl,
+  type KulinoShareTarget,
+} from '@/lib/kulino-share'
 
 type KulinoCourse = {
   id: number
@@ -231,6 +247,11 @@ export function KulinoView({
   const [search, setSearch] = useState('')
   const [showAllClasses, setShowAllClasses] = useState(false)
   const [selectedCourse, setSelectedCourse] = useState<KulinoCourse | null>(null)
+  // Target link berbagi (?tab=kulino&course=..&module=..) yang menunggu
+  // daftar kelas / isi kelas selesai dimuat untuk dibuka langsung.
+  const [shareTarget, setShareTarget] = useState<KulinoShareTarget | null>(() =>
+    parseKulinoShareParams(window.location.search)
+  )
   const [courseTab, setCourseTab] = useState<'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya'>('materi')
   const [selectedSectionId, setSelectedSectionId] = useState<number | 'all'>('all')
   const [courseSections, setCourseSections] = useState<Record<number, KulinoSection[]>>({})
@@ -352,6 +373,7 @@ export function KulinoView({
       initialTab: 'materi' | 'tugas' | 'forum' | 'nilai' | 'lainnya' = 'materi'
     ) => {
       setSelectedCourse(course)
+      syncKulinoShareUrl(course.id)
       setActiveModule(null)
       setPageHtml('')
       setPreviewMime('')
@@ -417,6 +439,39 @@ export function KulinoView({
     }
     onConsumeInitialCourse?.()
   }, [initialCourseCode, courses, openCourseWorkspace, onConsumeInitialCourse])
+
+  // Link berbagi: buka kelas tujuan begitu daftar kelas termuat.
+  useEffect(() => {
+    if (!shareTarget || courses.length === 0 || selectedCourse) return
+    const matched = courses.find((c) => c.id === shareTarget.courseId)
+    if (matched) {
+      openCourseWorkspace(matched, 'materi')
+    } else {
+      toast.info('Kelas dari link berbagi tidak ditemukan di Kulino kamu')
+      setShareTarget(null)
+    }
+  }, [shareTarget, courses, selectedCourse, openCourseWorkspace])
+
+  // Link berbagi: buka modul tujuan begitu isi kelas termuat.
+  useEffect(() => {
+    if (!shareTarget?.moduleId || !selectedCourse) return
+    if (selectedCourse.id !== shareTarget.courseId) return
+    const sections = courseSections[selectedCourse.id]
+    if (!sections) return
+    const mod = sections
+      .flatMap((sec) => sec.modules ?? [])
+      .find((m) => m.id === shareTarget.moduleId)
+    setShareTarget(null)
+    if (mod) {
+      if (mod.modname === 'assign') setCourseTab('tugas')
+      openModuleInApp(mod)
+    } else {
+      toast.info('Materi/tugas dari link berbagi tidak ditemukan di kelas ini')
+    }
+    // openModuleInApp sengaja tidak jadi dependensi: cukup jalan saat isi
+    // kelas tujuan pertama kali termuat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shareTarget, selectedCourse, courseSections])
 
   async function loadDiscussionReplies(discussionId: number) {
     setActiveDiscussionId(discussionId)
@@ -493,6 +548,51 @@ export function KulinoView({
     }
   }
 
+  async function copyShareLink(label: string, url: string) {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast.success(`${label} tersalin`, { description: url })
+    } catch {
+      toast.error('Gagal menyalin link', { description: url })
+    }
+  }
+
+  // Tombol bagikan materi/tugas: dua opsi link, SiAdin+ (membuka langsung
+  // modul ini di sini) dan Kulino asli.
+  function renderShareMenu(mod: KulinoModule) {
+    if (!selectedCourse) return null
+    const siadinUrl = buildSiadinShareUrl(window.location.origin, selectedCourse.id, mod.id)
+    const kulinoUrl = buildKulinoOriginalUrl(mod)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" aria-label={`Bagikan ${mod.name}`}>
+            <Share2 data-icon="inline-start" />
+            Bagikan
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-72">
+          <DropdownMenuLabel className="truncate">{mod.name}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => copyShareLink('Link SiAdin+', siadinUrl)}>
+            <Link2 />
+            <span className="flex min-w-0 flex-col">
+              <span>Salin link SiAdin+</span>
+              <span className="truncate text-xs text-muted-foreground">{siadinUrl}</span>
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => copyShareLink('Link Kulino asli', kulinoUrl)}>
+            <ExternalLink />
+            <span className="flex min-w-0 flex-col">
+              <span>Salin link Kulino asli</span>
+              <span className="truncate text-xs text-muted-foreground">{kulinoUrl}</span>
+            </span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+
   async function handleDownloadFile(item: KulinoContentItem) {
     if (!item.fileurl) return
     try {
@@ -510,6 +610,7 @@ export function KulinoView({
   }
 
   function closeActiveModule() {
+    if (selectedCourse) syncKulinoShareUrl(selectedCourse.id)
     setActiveModule(null)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
@@ -562,6 +663,7 @@ export function KulinoView({
   }
 
   async function openModuleInApp(mod: KulinoModule) {
+    if (selectedCourse) syncKulinoShareUrl(selectedCourse.id, mod.id)
     setActiveModule(mod)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
@@ -887,6 +989,7 @@ export function KulinoView({
                   <ChevronRight data-icon="inline-end" />
                 </Button>
               </div>
+              {renderShareMenu(activeModule)}
               {activeModule.url && (
                 <Button variant="outline" size="sm" asChild>
                   <a href={activeModule.url} target="_blank" rel="noreferrer">
@@ -1370,6 +1473,7 @@ export function KulinoView({
                 {(mod.completiondata?.state ?? 0) > 0 ? 'Selesai' : 'Tandai'}
               </Button>
             )}
+            {renderShareMenu(mod)}
             {isExternalOnly ? (
               mod.url && (
                 <Button variant="outline" size="sm" asChild>
@@ -1393,7 +1497,14 @@ export function KulinoView({
     return (
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button variant="outline" size="sm" onClick={() => setSelectedCourse(null)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              syncKulinoShareUrl(null)
+              setSelectedCourse(null)
+            }}
+          >
             <ArrowLeft data-icon="inline-start" />
             Semua Kelas
           </Button>
@@ -1621,10 +1732,13 @@ export function KulinoView({
                               ? `Batas: ${formatUnix(detail.duedate)}`
                               : 'Tidak ada batas waktu'}
                           </span>
-                          <Button size="sm" onClick={() => openModuleInApp(mod)}>
-                            <Eye data-icon="inline-start" />
-                            Buka &amp; Kumpulkan
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            {renderShareMenu(mod)}
+                            <Button size="sm" onClick={() => openModuleInApp(mod)}>
+                              <Eye data-icon="inline-start" />
+                              Buka &amp; Kumpulkan
+                            </Button>
+                          </div>
                         </CardContent>
                       </Card>
                     )
