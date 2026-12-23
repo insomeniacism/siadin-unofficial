@@ -208,8 +208,8 @@ func TestOAuthWriteScope(t *testing.T) {
 		t.Fatalf("scope: %v", tokens["scope"])
 	}
 	list := decode(t, postJSON(t, srv.URL+"/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, map[string]string{"Authorization": "Bearer " + tokens["access_token"].(string)}))
-	if n := len(list["result"].(map[string]any)["tools"].([]any)); n != 28 {
-		t.Fatalf("expected 28 tools, got %d", n)
+	if n := len(list["result"].(map[string]any)["tools"].([]any)); n != 29 {
+		t.Fatalf("expected 29 tools, got %d", n)
 	}
 }
 
