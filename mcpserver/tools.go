@@ -291,7 +291,7 @@ var administrasiBagian = map[string]siadinFn{
 	"sertifikat":           (*siadin.Client).GetSertifikatEligibility,
 }
 
-func allTools() []tool {
+func allTools(opts Options) []tool {
 	return []tool{
 		// ===== SiAdin: baca =====
 		{
@@ -702,17 +702,14 @@ func allTools() []tool {
 				}
 				finalized := false
 				if a.bool("finalize", false) {
-					if err := c.FinalizeAssignmentSubmission(ctx, assignID); err != nil {
-						// Tugas tanpa konfirmasi draft sudah otomatis terkirim saat disimpan.
-						msg := strings.ToLower(err.Error())
-						if !strings.Contains(msg, "nothing was submitted") && !strings.Contains(msg, "already") {
-							return nil, fmt.Errorf("teks tersimpan sebagai draft, tetapi gagal dikirim untuk dinilai: %w", err)
-						}
+					if err := finalizeSubmission(ctx, c, assignID); err != nil {
+						return nil, fmt.Errorf("teks tersimpan sebagai draft, tetapi gagal dikirim untuk dinilai: %w", err)
 					}
 					finalized = true
 				}
 				return map[string]interface{}{"status": true, "finalized": finalized}, nil
 			},
 		},
+		kirimTugasFileTool(opts.LocalFiles),
 	}
 }

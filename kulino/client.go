@@ -431,7 +431,18 @@ func (c *Client) UploadFileToDraft(ctx context.Context, itemID int, filename str
 		ItemID int    `json:"itemid"`
 		Error  string `json:"error"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&uploaded); err != nil {
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		return 0, err
+	}
+	if err := json.Unmarshal(raw, &uploaded); err != nil {
+		// Moodle membalas objek (bukan array) saat upload ditolak, mis. file terlalu besar.
+		var failed struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &failed) == nil && failed.Error != "" {
+			return 0, errors.New(failed.Error)
+		}
 		return 0, err
 	}
 	if len(uploaded) == 0 {

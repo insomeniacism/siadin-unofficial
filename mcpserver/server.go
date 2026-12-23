@@ -37,6 +37,9 @@ Data dikembalikan dalam JSON mentah dari server kampus; ringkas untuk pengguna.`
 type Options struct {
 	// ReadOnly menyembunyikan semua tool yang mengubah data.
 	ReadOnly bool
+	// LocalFiles mengizinkan tool membaca file dari disk (file_path). Hanya untuk stdio,
+	// saat server berjalan di komputer pengguna sendiri; jangan aktifkan di HTTP.
+	LocalFiles bool
 }
 
 // Server adalah dispatcher JSON-RPC MCP yang stateless.
@@ -47,7 +50,7 @@ type Server struct {
 
 func New(opts Options) *Server {
 	s := &Server{tools: map[string]tool{}}
-	for _, t := range allTools() {
+	for _, t := range allTools(opts) {
 		if opts.ReadOnly && !t.ReadOnly {
 			continue
 		}

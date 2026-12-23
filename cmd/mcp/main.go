@@ -28,7 +28,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := mcpserver.New(mcpserver.Options{ReadOnly: *readOnly})
+	srv := mcpserver.New(mcpserver.Options{ReadOnly: *readOnly, LocalFiles: true})
 	if err := srv.ServeStdio(ctx, os.Stdin, os.Stdout, mcpserver.CredentialsFromEnv()); err != nil {
 		log.Fatal(err)
 	}

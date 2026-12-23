@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// maxHTTPBody mengikuti batas body Vercel Functions (4,5 MB), cukup untuk file base64 sekitar 3 MB.
+const maxHTTPBody = 4_500_000
+
 // HTTPHandler melayani MCP Streamable HTTP secara stateless (cocok untuk Vercel):
 // setiap POST berisi satu pesan/batch JSON-RPC dan dibalas langsung sebagai JSON.
 //
@@ -56,9 +59,13 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxHTTPBody+1))
 	if err != nil {
 		writeRPCError(w, http.StatusBadRequest, "gagal membaca body")
+		return
+	}
+	if len(body) > maxHTTPBody {
+		writeRPCError(w, http.StatusRequestEntityTooLarge, "body melebihi 4,5 MB; untuk file besar gunakan dashboard atau server MCP stdio")
 		return
 	}
 
